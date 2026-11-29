@@ -93,6 +93,33 @@ const paths: Record<string, ReactNode> = {
       <path d="M6 6l12 12M18 6 6 18" />
     </>
   ),
+  search: (
+    <>
+      <circle cx="11" cy="11" r="5.5" />
+      <path d="M15.5 15.5 20 20" />
+    </>
+  ),
+  chevron: (
+    <>
+      <path d="M8 10l4 4 4-4" />
+    </>
+  ),
+  star: (
+    <>
+      <path d="M12 4.5 13.9 9.3l5.1.4-3.9 3.3 1.2 5-4.3-2.6-4.3 2.6 1.2-5-3.9-3.3 5.1-.4L12 4.5z" />
+    </>
+  ),
+  panelLeft: (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+      <path d="M9 4.5v15" />
+    </>
+  ),
+  spark: (
+    <>
+      <path d="M12 3.5v4M12 16.5v4M3.5 12h4M16.5 12h4M6.2 6.2l2.8 2.8M15 15l2.8 2.8M17.8 6.2 15 9M9 15l-2.8 2.8" />
+    </>
+  ),
 };
 
 export function Icon({ name, className = "h-5 w-5" }: { name: keyof typeof paths; className?: string }) {

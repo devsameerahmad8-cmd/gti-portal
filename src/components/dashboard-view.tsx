@@ -1,21 +1,28 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { Icon, type IconName } from "@/components/icons";
 import { RevenueChart } from "@/components/revenue-chart";
 import { StatusBadge } from "@/components/status-badge";
-import { formatDate, formatMonth, formatSar } from "@/lib/format";
+import {
+  formatDate,
+  formatLong,
+  formatMonth,
+  formatSar,
+  greetingForHour,
+  karachiHour,
+} from "@/lib/format";
 import { clientName } from "@/lib/lookups";
 import { dashboardMetrics } from "@/lib/metrics";
-import { SAMPLE_MONTH_END, SAMPLE_MONTH_START } from "@/lib/seed";
+import { SAMPLE_MONTH_END, SAMPLE_MONTH_START, SAMPLE_TODAY } from "@/lib/seed";
 import { usePortal } from "@/lib/store";
 
 const month = `from=${SAMPLE_MONTH_START}&to=${SAMPLE_MONTH_END}`;
 const reportingMonth = formatMonth(SAMPLE_MONTH_START);
-const reportingPeriod = `${formatDate(SAMPLE_MONTH_START)} – ${formatDate(SAMPLE_MONTH_END)}`;
+const reportingPeriod = `${formatDate(SAMPLE_MONTH_START)} - ${formatDate(SAMPLE_MONTH_END)}`;
 
-const cards: {
+const attentionCards: {
   key: "waitingCertificates" | "quotesWaiting" | "workToInvoice" | "recordsToFix" | "newOrders";
   label: string;
   href: string;
@@ -56,71 +63,165 @@ const cards: {
 export function DashboardView() {
   const { data } = usePortal();
   const metrics = dashboardMetrics(data);
+  const [greeting] = useState(() => greetingForHour(karachiHour()));
+  const [ask, setAsk] = useState("");
+  const [askNote, setAskNote] = useState("");
 
   useEffect(() => {
     document.title = "Dashboard · GTI Inspection Portal";
   }, []);
 
-  const revenue = [
+  const summaryCards = [
+    {
+      label: "Revenue",
+      value: formatSar(metrics.revenue.billed),
+      caption: "Billed this period",
+      href: `/invoices?${month}`,
+      accent: true,
+    },
     {
       label: "Settled",
       value: formatSar(metrics.revenue.settled),
       caption: "Paid invoices issued this month",
       href: `/invoices?status=Paid&${month}`,
+      accent: false,
     },
     {
       label: "Received",
       value: formatSar(metrics.revenue.received),
       caption: "Payments recorded this month",
       href: `/payments?status=Received&${month}`,
+      accent: false,
     },
     {
       label: "Pending",
       value: formatSar(metrics.revenue.pending),
       caption: "Remaining balance on pending invoices",
       href: "/invoices?status=Pending",
+      accent: false,
     },
     {
       label: "Overdue",
       value: formatSar(metrics.revenue.overdue),
       caption: "Remaining balance on overdue invoices",
       href: "/invoices?status=Overdue",
+      accent: false,
     },
     {
-      label: "Completed orders",
+      label: "Processed",
       value: String(metrics.revenue.completedOrders),
-      caption: "Jobs completed this month",
+      caption: "Completed orders this month",
       href: `/orders?status=Completed&${month}`,
+      accent: false,
     },
   ];
 
-  return (
-    <div className="grid gap-8">
-      <header className="flex flex-col justify-between gap-4 border-b border-line pb-6 sm:flex-row sm:items-end">
-        <div>
-          <h1 className="text-3xl font-medium tracking-tight text-navy">Inspection operations</h1>
-          <p className="mt-2 text-sm text-muted">Orders, certificates and billing at a glance</p>
-        </div>
-        <div className="rounded-xl border border-line bg-card px-4 py-3">
-          <p className="text-xs font-medium text-muted">Reporting period</p>
-          <p className="mt-1 text-sm font-medium text-ink">{reportingMonth}</p>
-          <p className="mt-1 text-xs tabular-nums text-muted">{reportingPeriod}</p>
-        </div>
-      </header>
+  const attentionTotal =
+    metrics.cards.waitingCertificates +
+    metrics.cards.quotesWaiting +
+    metrics.cards.workToInvoice +
+    metrics.cards.recordsToFix +
+    metrics.cards.newOrders;
 
-      <section aria-labelledby="work-queue-heading">
-        <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
+  function onAsk(event: FormEvent) {
+    event.preventDefault();
+    const q = ask.trim();
+    if (!q) {
+      setAskNote("Enter a short question about sample orders, certificates, or billing");
+      return;
+    }
+    setAskNote("Sample desk only — browse the modules below for this portal's demonstration records");
+    setAsk("");
+  }
+
+  return (
+    <div className="mx-auto grid max-w-[1440px] gap-6">
+      <header className="grid gap-4">
+        <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
           <div>
-            <h2 id="work-queue-heading" className="text-base font-medium text-navy">Work queue</h2>
-            <p className="mt-1 text-sm text-muted">Items for the current reporting period</p>
+            <p className="text-sm text-muted">{formatLong(SAMPLE_TODAY)}</p>
+            <h1 className="mt-2 text-3xl font-medium tracking-tight text-navy">
+              {greeting}, Manager desk
+            </h1>
+            <p className="mt-2 text-sm text-muted">
+              Reporting period {reportingMonth} · {reportingPeriod}
+            </p>
+          </div>
+          <div className="rounded-xl border border-line bg-card px-4 py-3 shadow-sm">
+            <p className="text-xs font-medium text-muted">Reporting period</p>
+            <p className="mt-1 text-sm font-medium text-ink">{reportingMonth}</p>
+            <p className="mt-1 text-xs tabular-nums text-muted">{reportingPeriod}</p>
           </div>
         </div>
+
+        <form
+          onSubmit={onAsk}
+          className="flex items-center gap-3 rounded-2xl border border-line bg-card px-4 py-3 shadow-sm"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-navy text-white">
+            <Icon name="spark" className="h-4 w-4" />
+          </span>
+          <label className="min-w-0 flex-1">
+            <span className="sr-only">Ask the portal</span>
+            <input
+              value={ask}
+              onChange={(event) => {
+                setAsk(event.target.value);
+                if (askNote) setAskNote("");
+              }}
+              placeholder="Ask the portal about sample jobs, certificates, or billing"
+              className="h-9 w-full bg-transparent text-sm text-ink outline-none placeholder:text-muted"
+            />
+          </label>
+          <button
+            type="submit"
+            className="hidden shrink-0 rounded-lg bg-navy px-3 py-2 text-sm font-medium text-white sm:inline-flex"
+          >
+            Ask
+          </button>
+        </form>
+        {askNote ? <p className="text-sm text-muted">{askNote}</p> : null}
+      </header>
+
+      <section
+        aria-labelledby="today-heading"
+        className="rounded-2xl border border-line bg-card px-5 py-4 shadow-sm"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 id="today-heading" className="text-base font-medium text-navy">
+              Today
+            </h2>
+            <p className="mt-1 text-sm text-muted">
+              {formatLong(SAMPLE_TODAY)} · {attentionTotal} items need attention in the sample books
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-4 text-sm">
+            <p className="tabular-nums text-ink">
+              <span className="text-muted">Orders </span>
+              {metrics.revenue.totalOrders}
+            </p>
+            <p className="tabular-nums text-ink">
+              <span className="text-muted">Outstanding </span>
+              {formatSar(metrics.revenue.outstanding)}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="needs-attention-heading">
+        <div className="mb-3">
+          <h2 id="needs-attention-heading" className="text-base font-medium text-navy">
+            Needs attention
+          </h2>
+          <p className="mt-1 text-sm text-muted">Work queue for the current reporting period</p>
+        </div>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-          {cards.map((card) => (
+          {attentionCards.map((card) => (
             <Link
               key={card.key}
               href={card.href}
-              className="group rounded-xl border border-line bg-card p-4 shadow-sm transition-colors hover:border-navy/25 hover:bg-[#fbfcfd] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy"
+              className="rounded-2xl border border-line bg-card p-4 shadow-sm transition-colors hover:border-navy/25 hover:bg-[#fbfcfd] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy"
             >
               <span className="flex items-center gap-2 text-sm leading-5 text-muted">
                 <Icon name={card.icon} className="h-4 w-4 shrink-0" />
@@ -134,89 +235,78 @@ export function DashboardView() {
         </div>
       </section>
 
-      <section className="grid gap-4 xl:grid-cols-3">
-        <div className="rounded-2xl border border-line bg-card p-5 xl:col-span-1">
-          <h2 className="text-base font-medium text-navy">Billing summary</h2>
-          <p className="mt-1 text-sm text-muted">Balances and activity for the sample period</p>
-          <dl className="mt-4 divide-y divide-line">
-            {revenue.map((item) => (
-              <div key={item.label} className="flex items-start justify-between gap-3 py-3">
-                <div className="min-w-0">
-                  <dt className="text-sm text-ink">{item.label}</dt>
-                  <dd className="mt-0.5 text-xs leading-4 text-muted">{item.caption}</dd>
-                </div>
-                <Link
-                  href={item.href}
-                  className="shrink-0 text-right text-sm font-medium tabular-nums text-navy hover:underline"
-                >
-                  {item.value}
-                </Link>
-              </div>
-            ))}
-          </dl>
+      <section aria-labelledby="billing-summary-heading">
+        <div className="mb-3">
+          <h2 id="billing-summary-heading" className="sr-only">
+            Billing summary
+          </h2>
         </div>
-        <div className="xl:col-span-2">
-          <RevenueChart />
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+          {summaryCards.map((card) => (
+            <Link
+              key={card.label}
+              href={card.href}
+              className={
+                card.accent
+                  ? "rounded-2xl bg-navy p-4 text-white shadow-sm transition-colors hover:bg-navy-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy"
+                  : "rounded-2xl border border-line bg-card p-4 shadow-sm transition-colors hover:border-navy/25 hover:bg-[#fbfcfd] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy"
+              }
+            >
+              <span className={card.accent ? "block text-sm text-white/70" : "block text-sm text-muted"}>
+                {card.label}
+              </span>
+              <span
+                className={
+                  card.accent
+                    ? "mt-3 block text-2xl font-medium tabular-nums tracking-tight text-white"
+                    : "mt-3 block text-2xl font-medium tabular-nums tracking-tight text-navy"
+                }
+              >
+                {card.value}
+              </span>
+              <span className={card.accent ? "mt-2 block text-xs leading-4 text-white/60" : "mt-2 block text-xs leading-4 text-muted"}>
+                {card.caption}
+              </span>
+            </Link>
+          ))}
         </div>
       </section>
 
-      <section className="grid gap-6 xl:grid-cols-5">
-        <div className="grid content-start gap-3 xl:col-span-3">
-          <div>
-            <h2 className="text-base font-medium text-navy">Recent orders</h2>
-            <p className="mt-1 text-sm text-muted">Latest sample jobs in the portal</p>
-          </div>
-          {metrics.recentOrders.length === 0 ? (
-            <div className="rounded-2xl border border-line bg-card px-6 py-14 text-center">
-              <p className="text-sm text-muted">No sample orders to show</p>
-            </div>
-          ) : (
-            <>
-              <div className="hidden overflow-hidden rounded-2xl border border-line bg-card md:block">
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[560px] table-fixed text-left text-sm">
-                    <caption className="sr-only">Recent sample orders</caption>
-                    <colgroup>
-                      <col className="w-[40%]" />
-                      <col className="w-[25%]" />
-                      <col className="w-[17%]" />
-                      <col className="w-[18%]" />
-                    </colgroup>
-                    <thead className="bg-[#f7f9fb] text-xs text-muted">
-                      <tr>
-                        <th scope="col" className="px-4 py-3 font-medium">Job</th>
-                        <th scope="col" className="px-4 py-3 font-medium">Service</th>
-                        <th scope="col" className="px-4 py-3 font-medium">Date</th>
-                        <th scope="col" className="px-4 py-3 font-medium">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {metrics.recentOrders.map((order) => (
-                        <tr key={order.id} className="border-t border-line">
-                          <td className="px-4 py-3 align-middle">
-                            <Link href={`/orders/${order.id}`} className="font-medium text-navy hover:underline">
-                              {order.number}
-                            </Link>
-                            <p className="mt-0.5 truncate text-xs text-muted">{clientName(data, order.clientId)}</p>
-                          </td>
-                          <td className="px-4 py-3 align-middle text-ink">{order.serviceType}</td>
-                          <td className="px-4 py-3 align-middle tabular-nums text-ink">{formatDate(order.date)}</td>
-                          <td className="px-4 py-3 align-middle"><StatusBadge value={order.status} /></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+      <section className="grid gap-4 xl:grid-cols-5">
+        <div className="xl:col-span-3">
+          <RevenueChart />
+        </div>
+
+        <div className="grid content-start gap-4 xl:col-span-2">
+          <div className="rounded-2xl border border-line bg-card shadow-sm">
+            <div className="flex items-end justify-between gap-2 border-b border-line px-4 py-3">
+              <div>
+                <h2 className="text-base font-medium text-navy">Recent Orders</h2>
+                <p className="mt-1 text-sm text-muted">Latest sample jobs</p>
               </div>
-              <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card md:hidden">
+              <Link href="/orders" className="text-sm font-medium text-navy hover:underline">
+                View all
+              </Link>
+            </div>
+            {metrics.recentOrders.length === 0 ? (
+              <p className="px-4 py-10 text-center text-sm text-muted">No sample orders to show</p>
+            ) : (
+              <ul className="divide-y divide-line">
                 {metrics.recentOrders.map((order) => (
                   <li key={order.id}>
-                    <Link href={`/orders/${order.id}`} className="block px-4 py-4 transition-colors hover:bg-[#f7f9fb]">
-                      <span className="flex items-center justify-between gap-3">
-                        <span className="font-medium text-navy">{order.number}</span>
+                    <Link
+                      href={`/orders/${order.id}`}
+                      className="block px-4 py-3 transition-colors hover:bg-[#f7f9fb]"
+                    >
+                      <span className="flex items-start justify-between gap-3">
+                        <span className="min-w-0">
+                          <span className="block font-medium text-navy">{order.number}</span>
+                          <span className="mt-0.5 block truncate text-xs text-muted">
+                            {clientName(data, order.clientId)}
+                          </span>
+                        </span>
                         <StatusBadge value={order.status} />
                       </span>
-                      <span className="mt-1 block truncate text-sm text-ink">{clientName(data, order.clientId)}</span>
                       <span className="mt-2 flex justify-between gap-3 text-xs text-muted">
                         <span>{order.serviceType}</span>
                         <span className="tabular-nums">{formatDate(order.date)}</span>
@@ -225,39 +315,48 @@ export function DashboardView() {
                   </li>
                 ))}
               </ul>
-            </>
-          )}
-        </div>
-
-        <div className="xl:col-span-2">
-          <div>
-            <h2 className="text-base font-medium text-navy">Open client balances</h2>
-            <p className="mt-1 text-sm text-muted">Outstanding amounts by sample account</p>
+            )}
           </div>
-          <div className="mt-3 overflow-hidden rounded-2xl border border-line bg-card">
+
+          <div className="rounded-2xl border border-line bg-card shadow-sm">
+            <div className="flex items-end justify-between gap-2 border-b border-line px-4 py-3">
+              <div>
+                <h2 className="text-base font-medium text-navy">Who owes us</h2>
+                <p className="mt-1 text-sm text-muted">Open balances by sample account</p>
+              </div>
+              <Link href="/clients" className="text-sm font-medium text-navy hover:underline">
+                View all
+              </Link>
+            </div>
             {metrics.debtors.length === 0 ? (
               <p className="px-4 py-8 text-sm text-muted">No open balances in the sample records</p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[360px] text-left text-sm">
+                <table className="w-full min-w-[300px] text-left text-sm">
                   <caption className="sr-only">Clients with an open balance</caption>
                   <thead className="bg-[#f7f9fb] text-xs text-muted">
                     <tr>
-                      <th scope="col" className="px-3 py-3 font-medium sm:px-4">Client</th>
-                      <th scope="col" className="px-3 py-3 font-medium sm:px-4">Balance</th>
-                      <th scope="col" className="px-3 py-3 font-medium sm:px-4">Certificates</th>
+                      <th scope="col" className="px-4 py-3 font-medium">
+                        Client
+                      </th>
+                      <th scope="col" className="px-4 py-3 font-medium">
+                        Balance
+                      </th>
+                      <th scope="col" className="px-4 py-3 font-medium">
+                        Certificates
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
                     {metrics.debtors.map((row) => (
                       <tr key={row.clientId} className="border-t border-line">
-                        <td className="px-3 py-3 sm:px-4">
+                        <td className="px-4 py-3">
                           <Link href={`/clients/${row.clientId}`} className="font-medium text-navy hover:underline">
                             {clientName(data, row.clientId)}
                           </Link>
                         </td>
-                        <td className="px-3 py-3 tabular-nums text-ink sm:px-4">{formatSar(row.amount)}</td>
-                        <td className="px-3 py-3 tabular-nums text-ink sm:px-4">{row.certificates}</td>
+                        <td className="px-4 py-3 tabular-nums text-ink">{formatSar(row.amount)}</td>
+                        <td className="px-4 py-3 tabular-nums text-ink">{row.certificates}</td>
                       </tr>
                     ))}
                   </tbody>

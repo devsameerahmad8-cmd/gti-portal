@@ -46,6 +46,8 @@ export function dashboardMetrics(data: PortalData) {
 
   const recentOrders = [...data.orders].sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number)).slice(0, 6);
 
+  const billedAmount = monthInvoices.reduce((sum, invoice) => sum + invoice.amountSar, 0);
+
   return {
     cards: {
       waitingCertificates: data.certificates.filter((certificate) => certificate.status === "Waiting" && inMonth(certificate.openedOn)).length,
@@ -55,11 +57,14 @@ export function dashboardMetrics(data: PortalData) {
       newOrders: data.orders.filter((order) => order.status === "New" && inMonth(order.date)).length,
     },
     revenue: {
+      billed: billedAmount,
       settled,
       received,
       pending,
       overdue,
+      outstanding: pending + overdue,
       completedOrders: data.orders.filter((order) => order.status === "Completed" && inMonth(order.date)).length,
+      totalOrders: data.orders.length,
     },
     recentOrders,
     debtors,

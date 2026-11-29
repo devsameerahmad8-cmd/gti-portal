@@ -19,11 +19,16 @@ export function RevenueChart() {
   const slot = width / Math.max(points.length, 1);
 
   return (
-    <section className="h-full rounded-2xl border border-line bg-card p-5">
+    <section
+      className="h-full rounded-2xl border border-line bg-card p-5 shadow-sm"
+      aria-labelledby="revenue-overview-heading"
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-medium text-navy">Billed amount</h2>
-          <p className="mt-1 text-sm text-muted">Issued invoices, excluding drafts</p>
+          <h2 id="revenue-overview-heading" className="text-base font-medium text-navy">
+            Revenue overview
+          </h2>
+          <p className="mt-1 text-sm text-muted">Billed amounts from issued invoices, excluding drafts</p>
         </div>
         <div className="flex rounded-lg border border-line bg-[#f7f9fb] p-1" role="group" aria-label="Chart range">
           {ranges.map((item) => (
@@ -43,7 +48,12 @@ export function RevenueChart() {
           ))}
         </div>
       </div>
-      <svg viewBox={`0 0 ${width} ${height}`} className="mt-4 h-64 w-full sm:h-72" role="img" aria-label={`${range} billed amounts`}>
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        className="mt-4 h-64 w-full sm:h-72"
+        role="img"
+        aria-label={`${range} billed amounts`}
+      >
         {[0, 0.5, 1].map((step) => {
           const y = baseline - chartHeight * step;
           return <line key={step} x1="0" y1={y} x2={width} y2={y} stroke="#E1E6EC" />;
