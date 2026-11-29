@@ -3,102 +3,23 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { Icon, type IconName } from "@/components/icons";
+import { Icon } from "@/components/icons";
 import { Logo, ShieldMark } from "@/components/logo";
 import { cx, formatLong, karachiTodayIso } from "@/lib/format";
+import {
+  groupHasActive,
+  isNavItemActive,
+  navGroups,
+  topLinks,
+  type NavGroup,
+  type NavLink,
+} from "@/lib/nav";
 import { SAMPLE_TODAY } from "@/lib/seed";
 import { clearSession, readSession } from "@/lib/session";
 import { usePortal } from "@/lib/store";
 
-type NavLink = {
-  id: string;
-  href: string;
-  label: string;
-  icon: IconName;
-};
-
-type NavGroup = {
-  id: string;
-  label: string;
-  badge?: number;
-  defaultOpen?: boolean;
-  items: NavLink[];
-};
-
 const FAV_KEY = "gti-portal-favourites";
 const COLLAPSE_KEY = "gti-portal-sidebar-collapsed";
-
-const certificateItems: NavLink[] = [
-  { id: "cert-field", href: "/certificates", label: "Field reports", icon: "clipboard" },
-  { id: "cert-create", href: "/certificates", label: "Create certificate", icon: "file" },
-  { id: "cert-review", href: "/certificates?status=Waiting", label: "Certificate review", icon: "seal" },
-  { id: "cert-cards", href: "/certificates", label: "Certificates & cards", icon: "card" },
-  { id: "cert-stickers", href: "/certificates", label: "Sticker stock", icon: "book" },
-  { id: "cert-verify", href: "/tools", label: "Verify in portal", icon: "search" },
-  { id: "cert-checklists", href: "/certificates", label: "Checklists", icon: "clipboard" },
-];
-
-const navGroups: NavGroup[] = [
-  {
-    id: "desk",
-    label: "Desk",
-    badge: 1,
-    defaultOpen: true,
-    items: [{ id: "dashboard", href: "/dashboard", label: "Dashboard", icon: "grid" }],
-  },
-  {
-    id: "operations",
-    label: "Operations",
-    badge: 1,
-    defaultOpen: true,
-    items: [{ id: "orders", href: "/orders", label: "Orders & Jobs", icon: "clipboard" }],
-  },
-  {
-    id: "certificates",
-    label: "Certificates",
-    badge: 7,
-    defaultOpen: false,
-    items: certificateItems,
-  },
-  {
-    id: "commercial",
-    label: "Commercial",
-    badge: 4,
-    defaultOpen: true,
-    items: [
-      { id: "clients", href: "/clients", label: "Clients", icon: "building" },
-      { id: "quotes", href: "/quotes", label: "Quotes", icon: "file" },
-      { id: "invoices", href: "/invoices", label: "Invoices", icon: "invoice" },
-      { id: "payments", href: "/payments", label: "Payments", icon: "card" },
-    ],
-  },
-  {
-    id: "workspace",
-    label: "Workspace",
-    badge: 5,
-    defaultOpen: true,
-    items: [
-      { id: "team", href: "/team", label: "Team", icon: "desks" },
-      { id: "registers", href: "/registers", label: "Registers", icon: "book" },
-      { id: "reports", href: "/reports", label: "Reports", icon: "chart" },
-      { id: "tools", href: "/tools", label: "Tools", icon: "wrench" },
-      { id: "settings", href: "/settings", label: "Settings", icon: "gear" },
-    ],
-  },
-];
-
-function linkPath(href: string) {
-  return href.split("?")[0];
-}
-
-function active(pathname: string, href: string) {
-  const path = linkPath(href);
-  return pathname === path || pathname.startsWith(`${path}/`);
-}
-
-function groupHasActive(pathname: string, group: NavGroup) {
-  return group.items.some((item) => active(pathname, item.href));
-}
 
 function readFavourites(): string[] {
   if (typeof window === "undefined") return [];
@@ -124,6 +45,33 @@ export function ShellFallback() {
   );
 }
 
+function FavouriteButton({
+  id,
+  label,
+  favoured,
+  onToggle,
+}: {
+  id: string;
+  label: string;
+  favoured: boolean;
+  onToggle: (id: string) => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={favoured ? `Remove ${label} from favourites` : `Add ${label} to favourites`}
+      aria-pressed={favoured}
+      onClick={() => onToggle(id)}
+      className={cx(
+        "absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 transition-colors",
+        favoured ? "text-sand" : "text-white/0 group-hover/item:text-white/45 hover:!text-sand",
+      )}
+    >
+      <Icon name="star" className="h-3.5 w-3.5" />
+    </button>
+  );
+}
+
 function NavPanel({
   pathname,
   collapsed,
@@ -137,29 +85,31 @@ function NavPanel({
   const [favourites, setFavourites] = useState<string[]>(() => readFavourites());
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
+  const needle = query.trim().toLowerCase();
+
+  const filteredTop = useMemo(() => {
+    if (!needle) return topLinks;
+    return topLinks.filter((item) => item.label.toLowerCase().includes(needle));
+  }, [needle]);
+
   const filteredGroups = useMemo(() => {
-    const needle = query.trim().toLowerCase();
     if (!needle) return navGroups;
     return navGroups
       .map((group) => ({
         ...group,
         items: group.items.filter(
-          (item) =>
-            item.label.toLowerCase().includes(needle) ||
-            group.label.toLowerCase().includes(needle),
+          (item) => item.label.toLowerCase().includes(needle) || group.label.toLowerCase().includes(needle),
         ),
       }))
       .filter((group) => group.items.length > 0);
-  }, [query]);
+  }, [needle]);
 
   function resolveExpanded(group: NavGroup, overrides: Record<string, boolean>) {
-    if (query.trim()) return true;
-    if (Object.prototype.hasOwnProperty.call(overrides, group.id)) {
-      return overrides[group.id];
-    }
-    if (group.id === "certificates" && pathname === "/dashboard") return false;
+    if (needle) return true;
+    if (Object.prototype.hasOwnProperty.call(overrides, group.id)) return overrides[group.id];
+    if (pathname === "/dashboard" || pathname === "/ask") return false;
     if (groupHasActive(pathname, group)) return true;
-    return group.defaultOpen ?? true;
+    return group.defaultOpen;
   }
 
   function groupExpanded(group: NavGroup) {
@@ -180,6 +130,34 @@ function NavPanel({
       return next;
     });
   }
+
+  function renderLink(link: NavLink, groupItems: NavLink[] = [], nested = false) {
+    const current = isNavItemActive(pathname, link.href, groupItems);
+    const favoured = favourites.includes(link.id);
+    return (
+      <div key={link.id} className="group/item relative">
+        <Link
+          href={link.href}
+          title={link.label}
+          aria-current={current ? "page" : undefined}
+          onClick={onNavigate}
+          className={cx(
+            "flex items-center rounded-lg text-sm transition-colors",
+            collapsed ? "justify-center px-2 py-2" : cx("gap-2.5 border-l-2 py-2 pr-8", nested ? "px-3" : "px-2.5"),
+            current ? "border-sand bg-white/10 text-white" : "border-transparent text-white/75 hover:bg-white/5 hover:text-white",
+          )}
+        >
+          <Icon name={link.icon} className="h-4 w-4 shrink-0" />
+          {!collapsed ? <span className="min-w-0 flex-1 truncate">{link.label}</span> : null}
+        </Link>
+        {!collapsed ? (
+          <FavouriteButton id={link.id} label={link.label} favoured={favoured} onToggle={toggleFavourite} />
+        ) : null}
+      </div>
+    );
+  }
+
+  const noResults = filteredTop.length === 0 && filteredGroups.length === 0;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -203,22 +181,23 @@ function NavPanel({
       )}
 
       <nav className="mt-5 flex-1 overflow-y-auto" aria-label="Portal">
-        <div className="grid gap-3">
+        <div className="grid gap-1">
+          {filteredTop.map((link) => renderLink(link))}
+
           {filteredGroups.map((group) => {
             const expanded = groupExpanded(group);
-            const badge = group.badge ?? group.items.length;
             return (
-              <div key={group.id}>
+              <div key={group.id} className="mt-2">
                 {!collapsed ? (
                   <button
                     type="button"
                     aria-expanded={expanded}
                     onClick={() => toggleGroup(group)}
-                    className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-medium text-white/55 transition-colors hover:text-white/80"
+                    className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm font-medium text-white/80 transition-colors hover:bg-white/5 hover:text-white"
                   >
                     <span className="min-w-0 flex-1 truncate">{group.label}</span>
                     <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] tabular-nums text-white/70">
-                      {badge}
+                      {group.badge}
                     </span>
                     <Icon
                       name="chevron"
@@ -226,58 +205,20 @@ function NavPanel({
                     />
                   </button>
                 ) : (
-                  <p className="px-1 text-center text-[10px] tracking-wide text-white/40">{group.label.slice(0, 1)}</p>
+                  <p className="px-1 text-center text-[10px] tracking-wide text-white/40" title={group.label}>
+                    {group.label.slice(0, 1)}
+                  </p>
                 )}
                 {expanded || collapsed ? (
-                  <div className={cx("grid gap-1", collapsed ? "mt-1" : "mt-1")}>
-                    {group.items.map((link) => {
-                      const current = active(pathname, link.href);
-                      const favoured = favourites.includes(link.id);
-                      return (
-                        <div key={link.id} className="group/item relative">
-                          <Link
-                            href={link.href}
-                            title={link.label}
-                            aria-current={current ? "page" : undefined}
-                            onClick={onNavigate}
-                            className={cx(
-                              "flex items-center rounded-lg text-sm transition-colors",
-                              collapsed ? "justify-center px-2 py-2" : "gap-2.5 border-l-2 px-2.5 py-2 pr-8",
-                              current
-                                ? "border-sand bg-white/10 text-white"
-                                : "border-transparent text-white/75 hover:bg-white/5 hover:text-white",
-                            )}
-                          >
-                            <Icon name={link.icon} className="h-4 w-4 shrink-0" />
-                            {!collapsed ? <span className="min-w-0 flex-1 truncate">{link.label}</span> : null}
-                          </Link>
-                          {!collapsed ? (
-                            <button
-                              type="button"
-                              aria-label={favoured ? `Remove ${link.label} from favourites` : `Add ${link.label} to favourites`}
-                              aria-pressed={favoured}
-                              onClick={() => toggleFavourite(link.id)}
-                              className={cx(
-                                "absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 transition-colors",
-                                favoured
-                                  ? "text-sand"
-                                  : "text-white/0 group-hover/item:text-white/45 hover:!text-sand",
-                              )}
-                            >
-                              <Icon name="star" className="h-3.5 w-3.5" />
-                            </button>
-                          ) : null}
-                        </div>
-                      );
-                    })}
+                  <div className={cx("grid gap-1", !collapsed && "mt-1")}>
+                    {group.items.map((link) => renderLink(link, group.items, true))}
                   </div>
                 ) : null}
               </div>
             );
           })}
-          {filteredGroups.length === 0 ? (
-            <p className="px-2 text-sm text-white/55">No modules match that search</p>
-          ) : null}
+
+          {noResults ? <p className="px-2 pt-3 text-sm text-white/55">No modules match that search</p> : null}
         </div>
       </nav>
     </div>
@@ -329,8 +270,8 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
       <div className="flex min-h-screen">
         <aside
           className={cx(
-            "no-print sticky top-0 hidden h-screen shrink-0 flex-col bg-navy px-3 py-5 text-white transition-[width] duration-200 lg:flex",
-            collapsed ? "w-[72px]" : "w-64 px-4",
+            "no-print sticky top-0 hidden h-screen shrink-0 flex-col bg-navy py-5 text-white transition-[width] duration-200 lg:flex",
+            collapsed ? "w-[72px] px-3" : "w-64 px-4",
           )}
         >
           {collapsed ? (

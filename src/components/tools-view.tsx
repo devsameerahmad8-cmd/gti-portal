@@ -30,6 +30,16 @@ export function ToolsView() {
   return (
     <div className="grid gap-5">
       <PageHeader title="Tools" description="Lookups and worksheets for the sample books. The VAT line is a calculator only." />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Link href="/tools/load-test" className="rounded-2xl border border-line bg-card p-4 shadow-sm transition-colors hover:border-navy/25">
+          <p className="text-sm font-medium text-navy">Load-test calculator</p>
+          <p className="mt-1 text-xs text-muted">Sample proof-load worksheet</p>
+        </Link>
+        <Link href="/tools/standards" className="rounded-2xl border border-line bg-card p-4 shadow-sm transition-colors hover:border-navy/25">
+          <p className="text-sm font-medium text-navy">Standards reference</p>
+          <p className="mt-1 text-xs text-muted">Sample method notes by discipline</p>
+        </Link>
+      </div>
       <section className="grid gap-4 lg:grid-cols-2">
         <form className="rounded-2xl border border-line bg-card p-5" onSubmit={(event) => event.preventDefault()}>
           <h2 className="text-sm font-semibold text-navy">Certificate code lookup</h2>
