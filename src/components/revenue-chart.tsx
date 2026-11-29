@@ -12,45 +12,54 @@ export function RevenueChart() {
   const [range, setRange] = useState<ChartRange>("Monthly");
   const points = revenueSeries(data, range);
   const max = Math.max(...points.map((point) => point.amount), 1);
-  const width = 640;
-  const height = 220;
+  const width = 720;
+  const height = 264;
+  const baseline = 206;
+  const chartHeight = 150;
   const slot = width / Math.max(points.length, 1);
 
   return (
-    <section className="rounded-2xl border border-line bg-card p-5">
+    <section className="h-full rounded-2xl border border-line bg-card p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold text-navy">Billed amount</h2>
-          <p className="mt-1 text-xs text-muted">Sample invoices, excluding drafts.</p>
+          <h2 className="text-base font-medium text-navy">Billed amount</h2>
+          <p className="mt-1 text-sm text-muted">Issued invoices, excluding drafts</p>
         </div>
-        <div className="flex rounded-lg bg-[#f4f7fa] p-1" role="group" aria-label="Chart range">
+        <div className="flex rounded-lg border border-line bg-[#f7f9fb] p-1" role="group" aria-label="Chart range">
           {ranges.map((item) => (
             <button
               key={item}
               type="button"
               aria-pressed={range === item}
               onClick={() => setRange(item)}
-              className={item === range ? "rounded-md bg-navy px-3 py-1.5 text-xs font-medium text-white" : "rounded-md px-3 py-1.5 text-xs font-medium text-muted"}
+              className={
+                item === range
+                  ? "rounded-md bg-navy px-3 py-1.5 text-xs font-medium text-white"
+                  : "rounded-md px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-white hover:text-ink"
+              }
             >
               {item}
             </button>
           ))}
         </div>
       </div>
-      <svg viewBox={`0 0 ${width} ${height}`} className="mt-4 h-56 w-full" role="img" aria-label={`${range} billed amounts`}>
-        <line x1="0" y1="180" x2={width} y2="180" stroke="#E1E6EC" />
+      <svg viewBox={`0 0 ${width} ${height}`} className="mt-4 h-64 w-full sm:h-72" role="img" aria-label={`${range} billed amounts`}>
+        {[0, 0.5, 1].map((step) => {
+          const y = baseline - chartHeight * step;
+          return <line key={step} x1="0" y1={y} x2={width} y2={y} stroke="#E1E6EC" />;
+        })}
         {points.map((point, index) => {
-          const barHeight = point.amount === 0 ? 2 : (point.amount / max) * 150;
-          const barWidth = Math.max(slot * 0.55, 8);
+          const barHeight = point.amount === 0 ? 2 : Math.max((point.amount / max) * chartHeight, 4);
+          const barWidth = Math.min(32, Math.max(slot * 0.56, 8));
           const x = index * slot + (slot - barWidth) / 2;
-          const y = 180 - barHeight;
+          const y = baseline - barHeight;
           const current = index === points.length - 1;
           return (
             <g key={`${point.label}-${index}`}>
-              <rect x={x} y={y} width={barWidth} height={barHeight} rx="3" fill={current ? "#C6A15B" : "#0F2A44"}>
+              <rect x={x} y={y} width={barWidth} height={barHeight} rx="2" fill={current ? "#0F2A44" : "#C9D2DC"}>
                 <title>{`${point.label}: ${formatSar(point.amount)}`}</title>
               </rect>
-              <text x={x + barWidth / 2} y="202" textAnchor="middle" fontSize="11" fill="#5C6B7A">
+              <text x={x + barWidth / 2} y="236" textAnchor="middle" fontSize="11" fill="#5C6B7A">
                 {point.label}
               </text>
             </g>
