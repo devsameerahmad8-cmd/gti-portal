@@ -3,9 +3,15 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { FormEvent, useMemo, useState } from "react";
-import { DataTable } from "@/components/data-table";
 import { AreaField, FormActions, FormError, SelectField, TextField } from "@/components/fields";
-import { FilterBar } from "@/components/filter-bar";
+import {
+  Breadcrumb,
+  CountHeading,
+  FilterSelect,
+  Pagination,
+  SearchPanel,
+  usePagedRows,
+} from "@/components/list-chrome";
 import { DetailFrame, FactGrid, MissingRecord, PageHeader, Panel, PrimaryLink } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { useListFilters } from "@/components/use-list-filters";
@@ -48,16 +54,34 @@ function toInput(order: Order): OrderInput {
 export function OrdersList() {
   const { data } = usePortal();
   const filtersState = useListFilters();
+  const [service, setService] = useState("All");
+  const [desk, setDesk] = useState("All");
+  const [draftSearch, setDraftSearch] = useState(filtersState.search);
+
   const rows = useMemo(() => {
     const openForInvoice = new Set(ordersWithoutInvoice(data).map((order) => order.id));
     const filtered = data.orders.filter((order) => {
       if (filtersState.status === "To invoice" && !openForInvoice.has(order.id)) return false;
       if (filtersState.status === "Needs a fix" && !order.recordIssue) return false;
-      if (filtersState.status !== "All" && filtersState.status !== "To invoice" && filtersState.status !== "Needs a fix" && order.status !== filtersState.status) {
+      if (
+        filtersState.status !== "All" &&
+        filtersState.status !== "To invoice" &&
+        filtersState.status !== "Needs a fix" &&
+        order.status !== filtersState.status
+      ) {
         return false;
       }
+      if (service !== "All" && order.serviceType !== service) return false;
+      if (desk !== "All" && order.inspectorId !== desk) return false;
       if (!inDateRange(order.date, filtersState.from, filtersState.to)) return false;
-      return includesQuery(filtersState.search, [order.number, order.title, order.serviceType, order.site, clientName(data, order.clientId), deskLabel(data, order.inspectorId)]);
+      return includesQuery(filtersState.search, [
+        order.number,
+        order.title,
+        order.serviceType,
+        order.site,
+        clientName(data, order.clientId),
+        deskLabel(data, order.inspectorId),
+      ]);
     });
     return filtered.sort((a, b) => {
       if (filtersState.sort === "date-asc") return a.date.localeCompare(b.date) || a.number.localeCompare(b.number);
@@ -65,47 +89,108 @@ export function OrdersList() {
       if (filtersState.sort === "status") return a.status.localeCompare(b.status) || b.date.localeCompare(a.date);
       return b.date.localeCompare(a.date) || b.number.localeCompare(a.number);
     });
-  }, [data, filtersState]);
+  }, [data, desk, filtersState, service]);
+
+  const paged = usePagedRows(rows, 6);
 
   return (
-    <div className="grid gap-5">
+    <div className="mx-auto grid max-w-[1440px] gap-5">
+      <Breadcrumb items={[{ label: "Desk", href: "/dashboard" }, { label: "Orders list" }]} />
       <PageHeader
-        title="Orders & Jobs"
+        title="Orders list"
         description="Inspection, testing, calibration, NDT, and lifting jobs on the sample register."
-        action={<PrimaryLink href="/orders/new">New order</PrimaryLink>}
+        action={
+          <div className="flex flex-wrap gap-2">
+            <Link href="/orders/board" className="inline-flex h-10 items-center rounded-lg border border-line bg-card px-4 text-sm font-medium text-navy">
+              Job board
+            </Link>
+            <PrimaryLink href="/orders/new">New order</PrimaryLink>
+          </div>
+        }
       />
-      <FilterBar
-        {...filtersState}
-        onSearch={filtersState.setSearch}
-        onStatus={filtersState.setStatus}
-        onFrom={filtersState.setFrom}
-        onTo={filtersState.setTo}
-        onSort={filtersState.setSort}
-        searchPlaceholder="Search job, client, site, or service"
-        statuses={filters}
-        sorts={[
-          { value: "date-desc", label: "Newest date" },
-          { value: "date-asc", label: "Oldest date" },
-          { value: "name-asc", label: "Client name" },
-          { value: "status", label: "Status" },
-        ]}
-        countLabel={`${rows.length} jobs`}
-      />
-      <DataTable
-        caption="Orders and jobs"
-        rows={rows}
-        rowKey={(order) => order.id}
-        href={(order) => `/orders/${order.id}`}
-        empty="No jobs match these filters."
-        columns={[
-          { key: "number", header: "Job", cell: (order) => order.number },
-          { key: "client", header: "Client", cell: (order) => clientName(data, order.clientId) },
-          { key: "service", header: "Service", cell: (order) => order.serviceType },
-          { key: "date", header: "Date", cell: (order) => formatDate(order.date) },
-          { key: "desk", header: "Inspector", cell: (order) => deskLabel(data, order.inspectorId) },
-          { key: "status", header: "Status", cell: (order) => <StatusBadge value={order.status} /> },
-        ]}
-      />
+      <SearchPanel
+        value={draftSearch}
+        onChange={setDraftSearch}
+        onSubmit={() => filtersState.setSearch(draftSearch)}
+        placeholder="Search job, client, site, or service"
+      >
+        <FilterSelect
+          label="Status"
+          value={filtersState.status}
+          onChange={filtersState.setStatus}
+          options={filters.map((item) => ({ value: item, label: item }))}
+        />
+        <FilterSelect
+          label="Service type"
+          value={service}
+          onChange={setService}
+          options={[{ value: "All", label: "All" }, ...SERVICE_TYPES.map((item) => ({ value: item, label: item }))]}
+        />
+        <FilterSelect
+          label="Desk"
+          value={desk}
+          onChange={setDesk}
+          options={[{ value: "All", label: "All desks" }, ...data.desks.map((item) => ({ value: item.id, label: item.code }))]}
+        />
+        <FilterSelect
+          label="Sort"
+          value={filtersState.sort}
+          onChange={filtersState.setSort}
+          options={[
+            { value: "date-desc", label: "Newest date" },
+            { value: "date-asc", label: "Oldest date" },
+            { value: "name-asc", label: "Client name" },
+            { value: "status", label: "Status" },
+          ]}
+        />
+        <label className="grid gap-1 text-xs font-medium text-muted">
+          From
+          <input type="date" value={filtersState.from} onChange={(event) => filtersState.setFrom(event.target.value)} className="h-10 rounded-lg border border-line bg-white px-3 text-sm" />
+        </label>
+        <label className="grid gap-1 text-xs font-medium text-muted">
+          To
+          <input type="date" value={filtersState.to} onChange={(event) => filtersState.setTo(event.target.value)} className="h-10 rounded-lg border border-line bg-white px-3 text-sm" />
+        </label>
+      </SearchPanel>
+
+      <CountHeading count={rows.length} label="sample jobs" />
+
+      {paged.rows.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-line bg-card px-6 py-14 text-center text-sm text-muted">
+          No jobs match these filters.
+        </div>
+      ) : (
+        <ul className="grid gap-3">
+          {paged.rows.map((order) => {
+            const certCount = data.certificates.filter((certificate) => certificate.orderId === order.id).length;
+            return (
+              <li key={order.id}>
+                <Link
+                  href={`/orders/${order.id}`}
+                  className="block rounded-2xl border border-line bg-card p-4 shadow-sm transition-colors hover:border-navy/25 hover:bg-[#fbfcfd]"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-medium text-navy">{order.number}</p>
+                      <p className="mt-1 truncate text-sm text-ink">{clientName(data, order.clientId)}</p>
+                      <p className="mt-2 text-sm text-muted">{order.serviceType} · {order.title}</p>
+                    </div>
+                    <StatusBadge value={order.status} />
+                  </div>
+                  <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted">
+                    <span>Desk {deskLabel(data, order.inspectorId)}</span>
+                    <span className="tabular-nums">{formatDate(order.date)}</span>
+                    <span className="tabular-nums">{certCount} certificates</span>
+                    <span>{order.site}</span>
+                  </div>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      <Pagination page={paged.page} pageCount={paged.pageCount} onPage={paged.setPage} />
     </div>
   );
 }

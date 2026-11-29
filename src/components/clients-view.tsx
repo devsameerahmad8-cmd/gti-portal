@@ -2,17 +2,16 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { FormEvent, useMemo, useState } from "react";
-import { DataTable } from "@/components/data-table";
+import { FormEvent, useState } from "react";
 import { AreaField, FormActions, FormError, SelectField, TextField } from "@/components/fields";
-import { FilterBar } from "@/components/filter-bar";
-import { DetailFrame, FactGrid, MissingRecord, PageHeader, Panel, PrimaryLink } from "@/components/page-header";
+import { DetailFrame, FactGrid, MissingRecord, PageHeader, Panel } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
-import { useListFilters } from "@/components/use-list-filters";
-import { formatSar, includesQuery } from "@/lib/format";
+import { formatSar } from "@/lib/format";
 import { amountOwed } from "@/lib/lookups";
 import { usePortal } from "@/lib/store";
 import { CLIENT_STATUSES, type Client, type ClientInput } from "@/lib/types";
+
+export { ClientsListRich as ClientsList } from "@/components/clients-list-rich";
 
 function toInput(client: Client): ClientInput {
   return {
@@ -37,60 +36,6 @@ const empty: ClientInput = {
   status: "Active",
   notes: "",
 };
-
-export function ClientsList() {
-  const { data } = usePortal();
-  const filters = useListFilters("name-asc");
-  const rows = useMemo(() => {
-    return data.clients
-      .filter((client) => {
-        if (filters.status !== "All" && client.status !== filters.status) return false;
-        return includesQuery(filters.search, [client.code, client.name, client.sector, client.city, client.contactDesk, client.email]);
-      })
-      .sort((a, b) => {
-        if (filters.sort === "status") return a.status.localeCompare(b.status) || a.name.localeCompare(b.name);
-        if (filters.sort === "city") return a.city.localeCompare(b.city);
-        return a.name.localeCompare(b.name);
-      });
-  }, [data.clients, filters]);
-
-  return (
-    <div className="grid gap-5">
-      <PageHeader title="Clients" description="Sample client accounts. Names and contact desks are demonstration records." action={<PrimaryLink href="/clients/new">New client</PrimaryLink>} />
-      <FilterBar
-        {...filters}
-        onSearch={filters.setSearch}
-        onStatus={filters.setStatus}
-        onFrom={filters.setFrom}
-        onTo={filters.setTo}
-        onSort={filters.setSort}
-        searchPlaceholder="Search client, city, or desk"
-        statuses={["All", ...CLIENT_STATUSES]}
-        sorts={[
-          { value: "name-asc", label: "Name" },
-          { value: "city", label: "City" },
-          { value: "status", label: "Status" },
-        ]}
-        countLabel={`${rows.length} clients`}
-        showDates={false}
-      />
-      <DataTable
-        caption="Clients"
-        rows={rows}
-        rowKey={(client) => client.id}
-        href={(client) => `/clients/${client.id}`}
-        empty="No clients match these filters."
-        columns={[
-          { key: "code", header: "Code", cell: (client) => client.code },
-          { key: "name", header: "Client", cell: (client) => client.name },
-          { key: "city", header: "City", cell: (client) => client.city },
-          { key: "sector", header: "Sector", cell: (client) => client.sector },
-          { key: "status", header: "Status", cell: (client) => <StatusBadge value={client.status} /> },
-        ]}
-      />
-    </div>
-  );
-}
 
 export function ClientDetail() {
   const params = useParams<{ id: string }>();

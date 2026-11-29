@@ -2,6 +2,11 @@
 
 import Link from "next/link";
 import { FormEvent, useMemo, useState } from "react";
+import {
+  Breadcrumb,
+  CategoryPills,
+  SearchPanel,
+} from "@/components/list-chrome";
 import { StatusBadge } from "@/components/status-badge";
 import {
   SampleCards,
@@ -11,7 +16,7 @@ import {
   SampleTablePage,
 } from "@/components/sample-module";
 import { PageHeader, PrimaryLink } from "@/components/page-header";
-import { formatDate, formatMonth, formatSar } from "@/lib/format";
+import { formatDate, formatMonth, formatSar, includesQuery } from "@/lib/format";
 import { amountOwed, clientName, deskLabel, orderById, ordersWithoutInvoice } from "@/lib/lookups";
 import { revenueSeries } from "@/lib/metrics";
 import { SERVICE_TYPES } from "@/lib/types";
@@ -88,51 +93,198 @@ export function CertificatesFieldReportsView() {
   );
 }
 
+const CERTIFICATE_TYPES = [
+  { id: "visual-rack", category: "Inspection", title: "Visual inspection certificate", method: "Visual inspection", used: 4 },
+  { id: "structural", category: "Inspection", title: "Structural inspection certificate", method: "Structural visual inspection", used: 2 },
+  { id: "hardness", category: "Testing", title: "Hardness test certificate", method: "Hardness test", used: 1 },
+  { id: "load-test", category: "Testing", title: "Load test certificate", method: "Load test", used: 2 },
+  { id: "leak", category: "Testing", title: "Leak test certificate", method: "Valve leak test", used: 1 },
+  { id: "ut", category: "NDT", title: "Ultrasonic examination certificate", method: "Ultrasonic scan", used: 1 },
+  { id: "mt", category: "NDT", title: "Magnetic particle certificate", method: "Magnetic particle examination", used: 2 },
+  { id: "gauge", category: "Calibration", title: "Process gauge certificate", method: "Comparison against a reference gauge", used: 3 },
+  { id: "load-cell", category: "Calibration", title: "Load cell certificate", method: "Load cell calibration", used: 2 },
+  { id: "hoist", category: "Lifting Equipment", title: "Lifting gear certificate", method: "Visual examination of lifting gear", used: 3 },
+  { id: "receiver", category: "Pressure Equipment", title: "Pressure equipment certificate", method: "Visual inspection", used: 2 },
+] as const;
+
 export function CertificatesCreateView() {
-  const { data } = usePortal();
-  const candidates = data.orders.filter((order) => !data.certificates.some((certificate) => certificate.orderId === order.id));
-  const [orderId, setOrderId] = useState(candidates[0]?.id ?? "");
+  const { data, raiseCertificate } = usePortal();
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("All");
+  const [selectedType, setSelectedType] = useState<string>(CERTIFICATE_TYPES[0].id);
+  const [orderId, setOrderId] = useState("");
   const [note, setNote] = useState("");
+
+  const filteredTypes = CERTIFICATE_TYPES.filter((type) => {
+    if (category !== "All" && type.category !== category) return false;
+    return includesQuery(query, [type.title, type.method, type.category]);
+  });
+  const categoryCounts = SERVICE_TYPES.map((service) => ({
+    id: service,
+    label: service,
+    count: CERTIFICATE_TYPES.filter((type) => type.category === service).length,
+  }));
+  const mostUsed = [...CERTIFICATE_TYPES].sort((a, b) => b.used - a.used).slice(0, 4);
+  const candidates = data.orders.filter((order) => {
+    const type = CERTIFICATE_TYPES.find((item) => item.id === selectedType);
+    if (!type) return false;
+    if (data.certificates.some((certificate) => certificate.orderId === order.id)) return false;
+    return order.serviceType === type.category;
+  });
+
   return (
-    <SampleFormPage
-      title="Create certificate"
-      description="Open a sample certificate shell against an existing sample job that does not yet have one."
-    >
-      <SampleNotice>
-        Demonstration form only. It does not write a live certificate outside this browser sample store.
-      </SampleNotice>
-      {candidates.length === 0 ? (
-        <p className="mt-4 text-sm text-muted">Every sample job already has a certificate record.</p>
-      ) : (
-        <form
-          className="mt-4 grid gap-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const order = data.orders.find((item) => item.id === orderId);
-            setNote(
-              order
-                ? `Sample draft noted for ${order.number}. Use Certificates & cards to continue review in this portal.`
-                : "Choose a sample job",
-            );
-          }}
-        >
-          <label className="grid gap-1 text-sm font-medium text-ink">
-            Sample job
-            <select value={orderId} onChange={(event) => setOrderId(event.target.value)} className={field}>
-              {candidates.map((order) => (
-                <option key={order.id} value={order.id}>
-                  {order.number} · {order.title}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button type="submit" className="h-10 w-fit rounded-lg bg-navy px-4 text-sm font-medium text-white">
-            Prepare sample certificate
+    <div className="mx-auto grid max-w-[1440px] gap-5">
+      <Breadcrumb
+        items={[
+          { label: "Certificates", href: "/certificates" },
+          { label: "Create certificate" },
+        ]}
+      />
+      <PageHeader
+        title="What are you certifying?"
+        description="Choose a GTI sample certificate type, then prepare a shell against a matching sample job."
+        action={
+          <button
+            type="button"
+            className="inline-flex h-10 items-center rounded-lg border border-line bg-card px-4 text-sm font-medium text-navy"
+            onClick={() => setNote("Generate multiple is a sample desk action only. Select types below one at a time.")}
+          >
+            Generate multiple
           </button>
-          {note ? <p className="text-sm text-muted">{note}</p> : null}
-        </form>
-      )}
-    </SampleFormPage>
+        }
+      />
+
+      <SearchPanel value={query} onChange={setQuery} placeholder="Search certificate types" onSubmit={() => undefined}>
+        <div className="w-full basis-full pt-1">
+          <CategoryPills
+            categories={[{ id: "All", label: "All", count: CERTIFICATE_TYPES.length }, ...categoryCounts]}
+            active={category}
+            onChange={setCategory}
+          />
+        </div>
+      </SearchPanel>
+
+      <div className="grid gap-5 lg:grid-cols-[240px_minmax(0,1fr)]">
+        <aside className="rounded-2xl border border-line bg-card p-4 shadow-sm">
+          <h2 className="text-sm font-medium text-navy">Categories</h2>
+          <ul className="mt-3 grid gap-1">
+            {categoryCounts.map((item) => (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  onClick={() => setCategory(item.id)}
+                  className={
+                    category === item.id
+                      ? "flex w-full items-center justify-between rounded-lg bg-navy px-3 py-2 text-sm text-white"
+                      : "flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm text-ink hover:bg-[#f7f9fb]"
+                  }
+                >
+                  <span>{item.label}</span>
+                  <span className="tabular-nums opacity-70">{item.count}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </aside>
+
+        <div className="grid gap-5">
+          <section>
+            <h2 className="text-sm font-medium text-navy">Most used</h2>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {mostUsed.map((type) => (
+                <button
+                  key={type.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedType(type.id);
+                    setCategory(type.category);
+                  }}
+                  className={
+                    selectedType === type.id
+                      ? "rounded-2xl border border-navy bg-[#e7eef5] p-4 text-left shadow-sm"
+                      : "rounded-2xl border border-line bg-card p-4 text-left shadow-sm hover:border-navy/25"
+                  }
+                >
+                  <p className="text-sm font-medium text-navy">{type.title}</p>
+                  <p className="mt-2 text-xs text-muted">{type.category}</p>
+                  <p className="mt-3 text-xs tabular-nums text-muted">Used {type.used} times in sample books</p>
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section>
+            <h2 className="text-sm font-medium text-navy">
+              {category === "All" ? "All certificate types" : category}
+            </h2>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              {filteredTypes.map((type) => (
+                <button
+                  key={type.id}
+                  type="button"
+                  onClick={() => setSelectedType(type.id)}
+                  className={
+                    selectedType === type.id
+                      ? "rounded-2xl border border-navy bg-card p-4 text-left shadow-sm ring-1 ring-navy/20"
+                      : "rounded-2xl border border-line bg-card p-4 text-left shadow-sm hover:border-navy/25"
+                  }
+                >
+                  <p className="text-sm font-medium text-navy">{type.title}</p>
+                  <p className="mt-2 text-xs text-muted">{type.method}</p>
+                </button>
+              ))}
+              {filteredTypes.length === 0 ? (
+                <p className="text-sm text-muted">No sample certificate types match that search.</p>
+              ) : null}
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-line bg-card p-5 shadow-sm">
+            <h2 className="text-sm font-medium text-navy">Prepare against a sample job</h2>
+            <SampleNotice>
+              Demonstration form only. It writes into this browser sample store when a certificate can be raised.
+            </SampleNotice>
+            <form
+              className="mt-4 grid gap-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!orderId) {
+                  setNote("Choose a sample job that matches this certificate type");
+                  return;
+                }
+                const created = raiseCertificate(orderId);
+                setNote(
+                  created
+                    ? `Sample certificate prepared. Open review to continue.`
+                    : "That sample job already has a certificate, or it cannot raise one yet.",
+                );
+              }}
+            >
+              <label className="grid gap-1 text-sm font-medium text-ink">
+                Sample job
+                <select value={orderId} onChange={(event) => setOrderId(event.target.value)} className={field}>
+                  <option value="">Choose a job</option>
+                  {candidates.map((order) => (
+                    <option key={order.id} value={order.id}>
+                      {order.number} · {order.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button type="submit" className="h-10 w-fit rounded-lg bg-navy px-4 text-sm font-medium text-white">
+                Prepare sample certificate
+              </button>
+              {note ? <p className="text-sm text-muted">{note}</p> : null}
+              {note.includes("prepared") ? (
+                <Link href="/certificates/review" className="text-sm font-medium text-navy hover:underline">
+                  Open certificate review
+                </Link>
+              ) : null}
+            </form>
+          </section>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -260,31 +412,83 @@ export function CertificatesChecklistsView() {
 }
 
 export function OrdersBoardView() {
-  const { data } = usePortal();
-  const columns = ["New", "Scheduled", "In progress", "Completed", "On hold"] as const;
+  const { data, updateOrder } = usePortal();
+  const columns = ["New", "Scheduled", "In progress", "Completed", "On hold", "Cancelled"] as const;
+  const [dragging, setDragging] = useState<string | null>(null);
+
+  function owedForOrder(orderId: string, clientId: string) {
+    return data.invoices
+      .filter((invoice) => invoice.orderId === orderId || (!invoice.orderId && invoice.clientId === clientId))
+      .reduce((sum, invoice) => sum + amountOwed(data, invoice.id), 0);
+  }
+
   return (
-    <div className="mx-auto grid max-w-[1440px] gap-5">
-      <PageHeader title="Job board" description="Sample jobs grouped by status for the manager desk." />
-      <div className="grid gap-3 lg:grid-cols-5">
+    <div className="mx-auto grid max-w-[1600px] gap-5">
+      <Breadcrumb items={[{ label: "Orders list", href: "/orders" }, { label: "Job board" }]} />
+      <PageHeader
+        title="Job board"
+        description="Drag sample jobs between status columns. Amounts and certificates come from the GTI sample books."
+        action={<PrimaryLink href="/orders">Orders list</PrimaryLink>}
+      />
+      <div className="grid gap-3 lg:grid-cols-3 xl:grid-cols-6">
         {columns.map((status) => {
           const jobs = data.orders.filter((order) => order.status === status);
           return (
-            <section key={status} className="rounded-2xl border border-line bg-card p-3 shadow-sm">
+            <section
+              key={status}
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={() => {
+                if (!dragging) return;
+                const order = data.orders.find((item) => item.id === dragging);
+                if (!order || order.status === status) return;
+                updateOrder(order.id, {
+                  clientId: order.clientId,
+                  serviceType: order.serviceType,
+                  title: order.title,
+                  site: order.site,
+                  date: order.date,
+                  status,
+                  inspectorId: order.inspectorId,
+                  recordIssue: order.recordIssue,
+                  notes: order.notes,
+                });
+                setDragging(null);
+              }}
+              className="min-h-72 rounded-2xl border border-line bg-card p-3 shadow-sm"
+            >
               <div className="flex items-center justify-between gap-2 px-1 py-1">
                 <h2 className="text-sm font-medium text-navy">{status}</h2>
-                <span className="text-xs tabular-nums text-muted">{jobs.length}</span>
+                <span className="rounded-md bg-[#f7f9fb] px-1.5 py-0.5 text-xs tabular-nums text-muted">{jobs.length}</span>
               </div>
               <ul className="mt-2 grid gap-2">
-                {jobs.map((order) => (
-                  <li key={order.id}>
-                    <Link href={`/orders/${order.id}`} className="block rounded-xl border border-line bg-[#fbfcfd] px-3 py-3 transition-colors hover:border-navy/25">
-                      <span className="block text-sm font-medium text-navy">{order.number}</span>
-                      <span className="mt-1 block truncate text-xs text-muted">{order.serviceType}</span>
-                      <span className="mt-2 block text-xs tabular-nums text-muted">{formatDate(order.date)}</span>
-                    </Link>
-                  </li>
-                ))}
-                {jobs.length === 0 ? <li className="px-2 py-6 text-center text-xs text-muted">None</li> : null}
+                {jobs.map((order) => {
+                  const certs = data.certificates.filter((certificate) => certificate.orderId === order.id).length;
+                  const owed = owedForOrder(order.id, order.clientId);
+                  return (
+                    <li key={order.id}>
+                      <article
+                        draggable
+                        onDragStart={() => setDragging(order.id)}
+                        onDragEnd={() => setDragging(null)}
+                        className="cursor-grab rounded-xl border border-line bg-[#fbfcfd] px-3 py-3 active:cursor-grabbing"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <Link href={`/orders/${order.id}`} className="text-sm font-medium text-navy hover:underline">
+                            {order.number}
+                          </Link>
+                          <StatusBadge value={order.status} />
+                        </div>
+                        <p className="mt-1 truncate text-xs text-ink">{clientName(data, order.clientId)}</p>
+                        <p className="mt-2 text-xs text-muted">{order.serviceType}</p>
+                        <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted">
+                          <span className="tabular-nums">{certs} certs</span>
+                          <span className="tabular-nums">{formatSar(owed)} owed</span>
+                        </div>
+                      </article>
+                    </li>
+                  );
+                })}
+                {jobs.length === 0 ? <li className="px-2 py-8 text-center text-xs text-muted">Drop a sample job here</li> : null}
               </ul>
             </section>
           );

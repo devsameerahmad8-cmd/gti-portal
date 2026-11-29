@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
+import { CountHeading, Pagination, SearchPanel, usePagedRows } from "@/components/list-chrome";
 import { PageHeader } from "@/components/page-header";
 import { cx, includesQuery } from "@/lib/format";
 
@@ -59,6 +60,7 @@ export function SampleTablePage<T>({
   emptyBody = "This GTI sample view has nothing to show for the current filters.",
   href,
   filters,
+  pageSize = 8,
 }: {
   title: string;
   description: string;
@@ -72,31 +74,28 @@ export function SampleTablePage<T>({
   emptyBody?: string;
   href?: (row: T) => string;
   filters?: ReactNode;
+  pageSize?: number;
 }) {
+  const [draft, setDraft] = useState("");
   const [search, setSearch] = useState("");
   const filtered = useMemo(
     () => rows.filter((row) => includesQuery(search, searchKeys(row))),
     [rows, search, searchKeys],
   );
+  const paged = usePagedRows(filtered, pageSize);
 
   return (
     <div className="mx-auto grid max-w-[1440px] gap-5">
       <PageHeader title={title} description={description} action={action} />
-      <div className="rounded-2xl border border-line bg-card p-4 shadow-sm">
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="grid min-w-[220px] flex-1 gap-1 text-xs font-medium text-muted">
-            Search
-            <input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder={searchPlaceholder}
-              className="h-10 rounded-lg border border-line bg-white px-3 text-sm text-ink"
-            />
-          </label>
-          {filters}
-          <p className="ml-auto text-sm tabular-nums text-muted">{filtered.length} shown</p>
-        </div>
-      </div>
+      <SearchPanel
+        value={draft}
+        onChange={setDraft}
+        onSubmit={() => setSearch(draft)}
+        placeholder={searchPlaceholder}
+      >
+        {filters}
+      </SearchPanel>
+      <CountHeading count={filtered.length} label="shown" />
       {filtered.length === 0 ? (
         <SampleEmpty title={emptyTitle} body={emptyBody} />
       ) : (
@@ -113,7 +112,7 @@ export function SampleTablePage<T>({
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((row) => {
+                {paged.rows.map((row) => {
                   const key = rowKey(row);
                   const link = href?.(row);
                   return (
@@ -137,6 +136,7 @@ export function SampleTablePage<T>({
           </div>
         </div>
       )}
+      <Pagination page={paged.page} pageCount={paged.pageCount} onPage={paged.setPage} />
     </div>
   );
 }
