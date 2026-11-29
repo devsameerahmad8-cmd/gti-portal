@@ -1,10 +1,11 @@
 import type { PortalData } from "@/lib/types";
 
-export const SAMPLE_TODAY = "2026-11-29";
+/** Anchor date used inside sample job/invoice seed rows (not the live UI “today”). */
+export const SAMPLE_TODAY = "2026-11-30";
 export const SAMPLE_MONTH_START = "2026-11-01";
-export const SAMPLE_MONTH_END = "2026-11-29";
+export const SAMPLE_MONTH_END = "2026-11-30";
 
-const SEED: PortalData = {
+const SEED = {
   clients: [
     {
       id: "c1",
@@ -831,6 +832,170 @@ const SEED: PortalData = {
       note: "Held aside after the sample check. Not for use in this register.",
     },
   ],
+  expenses: [
+    {
+      id: "ex1",
+      number: "GTI-EXP-8101",
+      deskId: "d1",
+      category: "Travel",
+      amountSar: 320,
+      date: "2026-11-26",
+      note: "Sample site taxi to Jubail bay",
+    },
+    {
+      id: "ex2",
+      number: "GTI-EXP-8102",
+      deskId: "d3",
+      category: "Site supplies",
+      amountSar: 145,
+      date: "2026-11-24",
+      note: "Sample consumables for NDT kit",
+    },
+  ],
+  salaries: [
+    {
+      id: "sal1",
+      number: "GTI-SAL-9101",
+      deskId: "d1",
+      month: "2026-11",
+      amountSar: 12000,
+      status: "Recorded",
+      note: "Sample November desk salary",
+    },
+  ],
+  messages: [
+    {
+      id: "msg1",
+      clientId: "c1",
+      subject: "Sample visit window",
+      body: "Confirming the sample pipe-rack visit for the Jubail bay.",
+      status: "Sent",
+      sentOn: "2026-11-27",
+    },
+    {
+      id: "msg2",
+      clientId: "c2",
+      subject: "Sample coupon schedule",
+      body: "Hardness coupons are ready in the Dammam workshop.",
+      status: "Draft",
+      sentOn: "",
+    },
+  ],
+  feedback: [
+    {
+      id: "fb1",
+      clientId: "c7",
+      rating: 5,
+      comment: "Sample note: gauge visit was clear and on time.",
+      recordedOn: "2026-11-22",
+      status: "Reviewed",
+    },
+    {
+      id: "fb2",
+      clientId: "c3",
+      rating: 4,
+      comment: "Sample note: NDT report arrived promptly.",
+      recordedOn: "2026-11-25",
+      status: "New",
+    },
+  ],
+  socialPosts: [
+    {
+      id: "sp1",
+      title: "Sample inspection readiness tip",
+      body: "Keep calibration stickers visible on gauges before a sample site visit.",
+      status: "Draft",
+      createdOn: "2026-11-28",
+    },
+  ],
+  followUps: [
+    {
+      id: "fu1",
+      invoiceId: "inv6",
+      clientId: "c2",
+      nextOn: "2026-11-30",
+      channel: "Email",
+      status: "Scheduled",
+      note: "Sample reminder for overdue testing package",
+    },
+    {
+      id: "fu2",
+      invoiceId: "inv7",
+      clientId: "c4",
+      nextOn: "2026-12-02",
+      channel: "Phone",
+      status: "Scheduled",
+      note: "Sample call about jetty attendance balance",
+    },
+  ],
+  leave: [
+    {
+      id: "lv1",
+      deskId: "d4",
+      from: "2026-12-02",
+      to: "2026-12-03",
+      reason: "Sample personal leave",
+      status: "Approved",
+    },
+    {
+      id: "lv2",
+      deskId: "d6",
+      from: "2026-12-08",
+      to: "2026-12-08",
+      reason: "Sample training day",
+      status: "Pending",
+    },
+  ],
+  pettyCash: [
+    {
+      id: "pc1",
+      number: "GTI-PC-2101",
+      deskId: "d6",
+      direction: "In",
+      amountSar: 1000,
+      date: "2026-11-20",
+      note: "Sample float top-up",
+    },
+    {
+      id: "pc2",
+      number: "GTI-PC-2102",
+      deskId: "d1",
+      direction: "Out",
+      amountSar: 85,
+      date: "2026-11-27",
+      note: "Sample parking at site",
+    },
+  ],
+  cashHandovers: [
+    {
+      id: "ch1",
+      number: "GTI-CH-3101",
+      fromDeskId: "d1",
+      toDeskId: "d6",
+      amountSar: 500,
+      date: "2026-11-28",
+      status: "Pending",
+      note: "Sample site cash return",
+    },
+  ],
+  incentives: [
+    {
+      id: "inc1",
+      deskId: "d2",
+      month: "2026-11",
+      amountSar: 750,
+      reason: "Sample completed workshop jobs",
+      status: "Proposed",
+    },
+    {
+      id: "inc2",
+      deskId: "d5",
+      month: "2026-11",
+      amountSar: 500,
+      reason: "Sample lifting examinations closed",
+      status: "Approved",
+    },
+  ],
 };
 
 export const DEFAULT_SETTINGS = {
@@ -839,5 +1004,10 @@ export const DEFAULT_SETTINGS = {
 };
 
 export function buildSeed(): PortalData {
-  return structuredClone(SEED);
+  const data = structuredClone(SEED) as PortalData;
+  data.certificates = data.certificates.map((certificate) => ({
+    ...certificate,
+    version: certificate.version ?? 1,
+  }));
+  return data;
 }

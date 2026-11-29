@@ -14,7 +14,6 @@ import {
   type NavGroup,
   type NavLink,
 } from "@/lib/nav";
-import { SAMPLE_TODAY } from "@/lib/seed";
 import { clearSession, readSession } from "@/lib/session";
 import { usePortal } from "@/lib/store";
 
@@ -232,7 +231,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
-  const [today, setToday] = useState(formatLong(SAMPLE_TODAY));
+  const [today, setToday] = useState(() => formatLong(karachiTodayIso()));
 
   useEffect(() => {
     if (!readSession()) {

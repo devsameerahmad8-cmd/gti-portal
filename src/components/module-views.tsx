@@ -10,13 +10,21 @@ import {
 import { StatusBadge } from "@/components/status-badge";
 import {
   SampleCards,
-  SampleEmpty,
   SampleFormPage,
   SampleNotice,
   SampleTablePage,
 } from "@/components/sample-module";
 import { PageHeader, PrimaryLink } from "@/components/page-header";
-import { formatDate, formatMonth, formatSar, includesQuery } from "@/lib/format";
+import { answerPortalQuestion } from "@/lib/ask";
+import {
+  addDays,
+  formatDate,
+  formatLong,
+  formatMonth,
+  formatSar,
+  includesQuery,
+  karachiTodayIso,
+} from "@/lib/format";
 import { amountOwed, clientName, deskLabel, orderById, ordersWithoutInvoice } from "@/lib/lookups";
 import { revenueSeries } from "@/lib/metrics";
 import { SERVICE_TYPES } from "@/lib/types";
@@ -25,22 +33,28 @@ import { usePortal } from "@/lib/store";
 const field = "h-10 w-full rounded-lg border border-line bg-white px-3 text-sm text-ink";
 
 export function AskPortalView() {
+  const { data } = usePortal();
   const [q, setQ] = useState("");
-  const [note, setNote] = useState("");
+  const [asked, setAsked] = useState("");
+  const [answer, setAnswer] = useState("");
+
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (!q.trim()) {
-      setNote("Enter a short question about the sample books");
+    const question = q.trim();
+    if (!question) {
+      setAsked("");
+      setAnswer("Enter a short question about the sample books");
       return;
     }
-    setNote("Sample desk only — open the matching module from the sidebar to browse demonstration records");
-    setQ("");
+    setAsked(question);
+    setAnswer(answerPortalQuestion(data, question));
   }
+
   return (
     <div className="mx-auto grid max-w-[880px] gap-5">
       <PageHeader
         title="Ask the portal"
-        description="Ask a short question about sample jobs, certificates, clients, or billing. Answers stay inside this demonstration workspace."
+        description="Ask a short question about sample jobs, certificates, clients, or billing. Answers are looked up from this demonstration workspace."
       />
       <form onSubmit={submit} className="rounded-2xl border border-line bg-card p-5 shadow-sm">
         <label className="grid gap-2 text-sm font-medium text-ink">
@@ -50,13 +64,22 @@ export function AskPortalView() {
             onChange={(event) => setQ(event.target.value)}
             rows={4}
             className="rounded-xl border border-line px-3 py-2 text-sm"
-            placeholder="Example: How many sample certificates are waiting for review?"
+            placeholder="Example: How many orders? Pending payments? GTI-PAY-7106?"
           />
         </label>
         <button type="submit" className="mt-4 h-10 rounded-lg bg-navy px-4 text-sm font-medium text-white">
           Ask
         </button>
-        {note ? <p className="mt-4 text-sm text-muted">{note}</p> : null}
+        {asked ? (
+          <div className="mt-5 rounded-xl border border-line bg-[#f7f9fb] px-4 py-3">
+            <p className="text-xs font-medium text-muted">Your question</p>
+            <p className="mt-1 text-sm text-ink">{asked}</p>
+            <p className="mt-4 text-xs font-medium text-muted">Answer from sample books</p>
+            <p className="mt-1 text-sm leading-6 text-navy">{answer}</p>
+          </div>
+        ) : answer ? (
+          <p className="mt-4 text-sm text-muted">{answer}</p>
+        ) : null}
       </form>
     </div>
   );
@@ -522,18 +545,125 @@ export function OrdersBookingsView() {
 }
 
 export function OrdersOfflineView() {
+  const { data, addOrder } = usePortal();
+  const [clientQuery, setClientQuery] = useState("");
+  const [clientId, setClientId] = useState(data.clients[0]?.id ?? "");
+  const [serviceType, setServiceType] = useState<(typeof SERVICE_TYPES)[number]>("Inspection");
+  const [services, setServices] = useState("Visual inspection");
+  const [site, setSite] = useState("Sample site (offline)");
+  const [captureNote, setCaptureNote] = useState("");
+  const [savedId, setSavedId] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState("");
+
+  const clients = data.clients.filter((client) =>
+    includesQuery(clientQuery, [client.name, client.code, client.city]),
+  );
+  const savedOrder = data.orders.find((order) => order.id === savedId);
+
   return (
     <SampleFormPage
       title="Offline order"
-      description="Capture a sample order noted while offline. Saved only in this demonstration workspace."
+      description="Capture a sample order noted while offline. Saved as a draft job in this demonstration workspace."
     >
-      <SampleNotice>Use New order for a full sample booking. This page is a short offline capture sheet.</SampleNotice>
-      <div className="mt-4 flex flex-wrap gap-3">
-        <PrimaryLink href="/orders/new">Open new sample order</PrimaryLink>
-        <Link href="/orders" className="inline-flex h-10 items-center rounded-lg border border-line px-4 text-sm font-medium text-navy">
-          Back to orders list
-        </Link>
-      </div>
+      <SampleNotice>Draft jobs appear on the orders list with status New until scheduled.</SampleNotice>
+      <form
+        className="mt-4 grid gap-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!clientId) {
+            setError("Choose a sample client");
+            return;
+          }
+          if (!services.trim()) {
+            setError("Add at least one service note");
+            return;
+          }
+          const id = addOrder({
+            clientId,
+            serviceType,
+            title: services.trim(),
+            site: site.trim() || "Sample site (offline)",
+            date: karachiTodayIso(),
+            status: "New",
+            inspectorId: data.desks.find((desk) => desk.discipline === serviceType)?.id ?? data.desks[0]?.id ?? "",
+            recordIssue: "",
+            notes: `Offline capture${captureNote.trim() ? `: ${captureNote.trim()}` : "."}`,
+          });
+          setSavedId(id);
+          setConfirm("Draft sample order saved to the orders list.");
+          setError("");
+          setCaptureNote("");
+        }}
+      >
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          Client search
+          <input
+            value={clientQuery}
+            onChange={(event) => setClientQuery(event.target.value)}
+            className={field}
+            placeholder="Search sample clients"
+          />
+        </label>
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          Client
+          <select value={clientId} onChange={(event) => setClientId(event.target.value)} className={field}>
+            {(clientQuery.trim() ? clients : data.clients).map((client) => (
+              <option key={client.id} value={client.id}>
+                {client.code} · {client.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          Order type
+          <select
+            value={serviceType}
+            onChange={(event) => setServiceType(event.target.value as (typeof SERVICE_TYPES)[number])}
+            className={field}
+          >
+            {SERVICE_TYPES.map((type) => (
+              <option key={type} value={type}>
+                {type}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          Services
+          <input value={services} onChange={(event) => setServices(event.target.value)} className={field} />
+        </label>
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          Site
+          <input value={site} onChange={(event) => setSite(event.target.value)} className={field} />
+        </label>
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          Note
+          <input
+            value={captureNote}
+            onChange={(event) => setCaptureNote(event.target.value)}
+            className={field}
+            placeholder="Optional offline note"
+          />
+        </label>
+        <button type="submit" className="h-10 w-fit rounded-lg bg-navy px-4 text-sm font-medium text-white">
+          Save draft order
+        </button>
+        {error ? <p className="text-sm text-muted">{error}</p> : null}
+        {confirm ? (
+          <p className="text-sm text-navy">
+            {confirm}
+            {savedOrder ? ` ${savedOrder.number}.` : ""}{" "}
+            <Link href={savedId ? `/orders/${savedId}` : "/orders"} className="font-medium hover:underline">
+              Open order
+            </Link>{" "}
+            ·{" "}
+            <Link href="/orders" className="font-medium hover:underline">
+              Orders list
+            </Link>
+          </p>
+        ) : null}
+      </form>
     </SampleFormPage>
   );
 }
@@ -580,48 +710,280 @@ export function OrdersReceiveNotesView() {
   );
 }
 
+function startOfWeekMonday(iso: string) {
+  const { year, month, day } = (() => {
+    const [y, m, d] = iso.split("-").map(Number);
+    return { year: y, month: m, day: d };
+  })();
+  const utc = new Date(Date.UTC(year, month - 1, day));
+  const weekday = utc.getUTCDay(); // 0 Sun .. 6 Sat
+  const delta = weekday === 0 ? -6 : 1 - weekday;
+  utc.setUTCDate(utc.getUTCDate() + delta);
+  return utc.toISOString().slice(0, 10);
+}
+
 export function OrdersCalendarView() {
   const { data } = usePortal();
-  const rows = [...data.orders].sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number));
+  const today = karachiTodayIso();
+  const [weekStart, setWeekStart] = useState(() => startOfWeekMonday(today));
+  const days = Array.from({ length: 7 }, (_, index) => addDays(weekStart, index));
+  const weekLabel = `${formatDate(days[0])} – ${formatDate(days[6])}`;
+  const currentWeek = startOfWeekMonday(today);
+
   return (
-    <SampleTablePage
-      title="Inspector calendar"
-      description="Sample jobs ordered by date with assigned desks."
-      rows={rows}
-      rowKey={(row) => row.id}
-      href={(row) => `/orders/${row.id}`}
-      searchKeys={(row) => [row.number, deskLabel(data, row.inspectorId), row.site]}
-      columns={[
-        { key: "date", header: "Date", cell: (row) => formatDate(row.date) },
-        { key: "number", header: "Job", cell: (row) => row.number },
-        { key: "desk", header: "Desk", cell: (row) => deskLabel(data, row.inspectorId) },
-        { key: "site", header: "Site", cell: (row) => row.site },
-        { key: "status", header: "Status", cell: (row) => <StatusBadge value={row.status} /> },
-      ]}
-    />
+    <div className="mx-auto grid max-w-[1600px] gap-5">
+      <PageHeader
+        title="Inspector calendar"
+        description="Week grid of sample jobs by desk and day."
+        action={
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="h-10 rounded-lg border border-line px-3 text-sm font-medium text-navy"
+              onClick={() => setWeekStart(addDays(weekStart, -7))}
+            >
+              Previous week
+            </button>
+            <button
+              type="button"
+              className="h-10 rounded-lg border border-line px-3 text-sm font-medium text-navy"
+              onClick={() => setWeekStart(currentWeek)}
+            >
+              This week
+            </button>
+            <button
+              type="button"
+              className="h-10 rounded-lg border border-line px-3 text-sm font-medium text-navy"
+              onClick={() => setWeekStart(addDays(weekStart, 7))}
+            >
+              Next week
+            </button>
+          </div>
+        }
+      />
+      <p className="text-sm text-muted">
+        Week of <span className="font-medium text-ink">{weekLabel}</span>
+        {weekStart === currentWeek ? " · current week" : ""}
+      </p>
+      <div className="overflow-x-auto rounded-2xl border border-line bg-card shadow-sm">
+        <table className="w-full min-w-[960px] border-collapse text-left text-sm">
+          <thead className="bg-[#f7f9fb] text-xs text-muted">
+            <tr>
+              <th className="sticky left-0 z-10 bg-[#f7f9fb] px-3 py-3 font-medium">Desk</th>
+              {days.map((day) => (
+                <th key={day} className="px-3 py-3 font-medium">
+                  <span className="block">{formatLong(day).split(",")[0]}</span>
+                  <span className="mt-0.5 block tabular-nums text-ink">{formatDate(day)}</span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {data.desks.map((desk) => (
+              <tr key={desk.id} className="border-t border-line align-top">
+                <th className="sticky left-0 z-10 bg-card px-3 py-3 text-left text-sm font-medium text-navy">
+                  {desk.code}
+                  <span className="mt-1 block text-xs font-normal text-muted">{desk.discipline}</span>
+                </th>
+                {days.map((day) => {
+                  const jobs = data.orders.filter(
+                    (order) => order.inspectorId === desk.id && order.date === day,
+                  );
+                  return (
+                    <td key={day} className="px-2 py-2">
+                      <ul className="grid min-h-16 gap-1">
+                        {jobs.map((order) => (
+                          <li key={order.id}>
+                            <Link
+                              href={`/orders/${order.id}`}
+                              className="block rounded-lg border border-line bg-[#fbfcfd] px-2 py-1.5 hover:border-navy/30"
+                            >
+                              <span className="block text-xs font-medium text-navy">{order.number}</span>
+                              <span className="mt-0.5 block truncate text-[11px] text-muted">{order.site}</span>
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }
 
 export function ClientsMessagesView() {
+  const { data, addMessage, sendMessage } = usePortal();
+  const [clientId, setClientId] = useState(data.clients[0]?.id ?? "");
+  const [subject, setSubject] = useState("");
+  const [body, setBody] = useState("");
+  const [note, setNote] = useState("");
+
   return (
     <div className="mx-auto grid max-w-[1440px] gap-5">
       <PageHeader title="Messages" description="Sample client message tray for the manager desk." />
-      <SampleEmpty
-        title="No sample messages"
-        body="This demonstration workspace does not store client message threads. Use the client list for account records."
+      <form
+        className="grid gap-4 rounded-2xl border border-line bg-card p-5 shadow-sm"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!subject.trim() || !body.trim()) {
+            setNote("Add a subject and message body");
+            return;
+          }
+          const id = addMessage({
+            clientId,
+            subject: subject.trim(),
+            body: body.trim(),
+            status: "Draft",
+            sentOn: "",
+          });
+          sendMessage(id);
+          setSubject("");
+          setBody("");
+          setNote("Sample message marked Sent.");
+        }}
+      >
+        <h2 className="text-sm font-medium text-navy">Compose</h2>
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          Client
+          <select value={clientId} onChange={(event) => setClientId(event.target.value)} className={field}>
+            {data.clients.map((client) => (
+              <option key={client.id} value={client.id}>
+                {client.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          Subject
+          <input value={subject} onChange={(event) => setSubject(event.target.value)} className={field} />
+        </label>
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          Message
+          <textarea
+            value={body}
+            onChange={(event) => setBody(event.target.value)}
+            rows={3}
+            className="rounded-lg border border-line px-3 py-2 text-sm"
+          />
+        </label>
+        <button type="submit" className="h-10 w-fit rounded-lg bg-navy px-4 text-sm font-medium text-white">
+          Send sample message
+        </button>
+        {note ? <p className="text-sm text-muted">{note}</p> : null}
+      </form>
+      <SampleTablePage
+        title="Message log"
+        description="Sample messages held in this browser store."
+        rows={data.messages}
+        rowKey={(row) => row.id}
+        searchKeys={(row) => [row.subject, row.body, clientName(data, row.clientId), row.status]}
+        columns={[
+          { key: "client", header: "Client", cell: (row) => clientName(data, row.clientId) },
+          { key: "subject", header: "Subject", cell: (row) => row.subject },
+          { key: "status", header: "Status", cell: (row) => row.status },
+          { key: "sent", header: "Sent", cell: (row) => formatDate(row.sentOn) },
+        ]}
       />
     </div>
   );
 }
 
 export function ClientsFeedbackView() {
+  const { data, addFeedback, reviewFeedback } = usePortal();
+  const [clientId, setClientId] = useState(data.clients[0]?.id ?? "");
+  const [rating, setRating] = useState("5");
+  const [comment, setComment] = useState("");
+  const [note, setNote] = useState("");
+
   return (
     <div className="mx-auto grid max-w-[1440px] gap-5">
       <PageHeader title="Client feedback" description="Sample feedback register for demonstration only." />
-      <SampleEmpty
-        title="No sample feedback entries"
-        body="No feedback forms are loaded in the GTI sample books. Client accounts remain on the client list."
-      />
+      <form
+        className="grid gap-4 rounded-2xl border border-line bg-card p-5 shadow-sm"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!comment.trim()) {
+            setNote("Add a short feedback comment");
+            return;
+          }
+          addFeedback({
+            clientId,
+            rating: Math.min(5, Math.max(1, Number(rating) || 1)),
+            comment: comment.trim(),
+            recordedOn: karachiTodayIso(),
+            status: "New",
+          });
+          setComment("");
+          setNote("Sample feedback recorded.");
+        }}
+      >
+        <h2 className="text-sm font-medium text-navy">Add feedback</h2>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="grid gap-1 text-sm font-medium text-ink">
+            Client
+            <select value={clientId} onChange={(event) => setClientId(event.target.value)} className={field}>
+              {data.clients.map((client) => (
+                <option key={client.id} value={client.id}>
+                  {client.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-1 text-sm font-medium text-ink">
+            Rating (1–5)
+            <input type="number" min="1" max="5" value={rating} onChange={(event) => setRating(event.target.value)} className={field} />
+          </label>
+        </div>
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          Comment
+          <input value={comment} onChange={(event) => setComment(event.target.value)} className={field} />
+        </label>
+        <button type="submit" className="h-10 w-fit rounded-lg bg-navy px-4 text-sm font-medium text-white">
+          Save feedback
+        </button>
+        {note ? <p className="text-sm text-muted">{note}</p> : null}
+      </form>
+      <div className="overflow-hidden rounded-2xl border border-line bg-card shadow-sm">
+        <table className="w-full min-w-[640px] text-left text-sm">
+          <thead className="bg-[#f7f9fb] text-xs text-muted">
+            <tr>
+              <th className="px-4 py-3 font-medium">Client</th>
+              <th className="px-4 py-3 font-medium">Rating</th>
+              <th className="px-4 py-3 font-medium">Comment</th>
+              <th className="px-4 py-3 font-medium">Status</th>
+              <th className="px-4 py-3 font-medium">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.feedback.map((row) => (
+              <tr key={row.id} className="border-t border-line">
+                <td className="px-4 py-3">{clientName(data, row.clientId)}</td>
+                <td className="px-4 py-3 tabular-nums">{row.rating}</td>
+                <td className="px-4 py-3">{row.comment}</td>
+                <td className="px-4 py-3">{row.status}</td>
+                <td className="px-4 py-3">
+                  {row.status === "New" ? (
+                    <button
+                      type="button"
+                      className="rounded-lg border border-line px-3 py-1.5 text-sm text-navy"
+                      onClick={() => reviewFeedback(row.id)}
+                    >
+                      Mark reviewed
+                    </button>
+                  ) : (
+                    <span className="text-xs text-muted">Done</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -741,13 +1103,79 @@ export function QuotesCatalogueView() {
 }
 
 export function QuotesSocialView() {
+  const { data, addSocialPost, publishSocialPost } = usePortal();
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [note, setNote] = useState("");
+
   return (
     <div className="mx-auto grid max-w-[1440px] gap-5">
       <PageHeader title="Social post" description="Sample desk helper for inspection service posts." />
-      <SampleEmpty
-        title="No sample social posts"
-        body="This portal does not publish social content. The sample books stay inside the manager desk."
-      />
+      <form
+        className="grid gap-4 rounded-2xl border border-line bg-card p-5 shadow-sm"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!title.trim() || !body.trim()) {
+            setNote("Add a title and post body");
+            return;
+          }
+          addSocialPost({
+            title: title.trim(),
+            body: body.trim(),
+            status: "Draft",
+            createdOn: karachiTodayIso(),
+          });
+          setTitle("");
+          setBody("");
+          setNote("Sample draft post saved.");
+        }}
+      >
+        <h2 className="text-sm font-medium text-navy">New draft</h2>
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          Title
+          <input value={title} onChange={(event) => setTitle(event.target.value)} className={field} />
+        </label>
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          Body
+          <textarea
+            value={body}
+            onChange={(event) => setBody(event.target.value)}
+            rows={3}
+            className="rounded-lg border border-line px-3 py-2 text-sm"
+          />
+        </label>
+        <button type="submit" className="h-10 w-fit rounded-lg bg-navy px-4 text-sm font-medium text-white">
+          Save draft
+        </button>
+        {note ? <p className="text-sm text-muted">{note}</p> : null}
+      </form>
+      <div className="grid gap-3">
+        {data.socialPosts.map((post) => (
+          <article key={post.id} className="rounded-2xl border border-line bg-card p-5 shadow-sm">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-medium text-navy">{post.title}</h3>
+                <p className="mt-2 text-sm text-ink">{post.body}</p>
+                <p className="mt-3 text-xs text-muted">
+                  {post.status} · {formatDate(post.createdOn)}
+                </p>
+              </div>
+              {post.status === "Draft" ? (
+                <button
+                  type="button"
+                  className="h-9 rounded-lg bg-navy px-3 text-sm font-medium text-white"
+                  onClick={() => {
+                    publishSocialPost(post.id);
+                    setNote(`Posted “${post.title}” in the sample desk.`);
+                  }}
+                >
+                  Post draft
+                </button>
+              ) : null}
+            </div>
+          </article>
+        ))}
+      </div>
     </div>
   );
 }
@@ -878,26 +1306,76 @@ export function InvoicesReportView() {
 }
 
 export function PaymentsConfirmView() {
-  const { data } = usePortal();
+  const { data, updatePaymentStatus } = usePortal();
   const rows = data.payments.filter((payment) => payment.status === "Pending");
+  const [note, setNote] = useState("");
+
   return (
-    <SampleTablePage
-      title="Confirm payments"
-      description="Sample payment lodgements still pending confirmation."
-      rows={rows}
-      rowKey={(row) => row.id}
-      href={(row) => `/payments/${row.id}`}
-      searchKeys={(row) => [row.number, row.reference, clientName(data, row.clientId)]}
-      emptyTitle="No pending sample payments"
-      emptyBody="There are no Pending payment rows in the sample books."
-      columns={[
-        { key: "number", header: "Payment", cell: (row) => row.number },
-        { key: "client", header: "Client", cell: (row) => clientName(data, row.clientId) },
-        { key: "amount", header: "Amount", cell: (row) => formatSar(row.amountSar) },
-        { key: "method", header: "Method", cell: (row) => row.method },
-        { key: "status", header: "Status", cell: (row) => <StatusBadge value={row.status} /> },
-      ]}
-    />
+    <div className="mx-auto grid max-w-[1440px] gap-5">
+      <PageHeader
+        title="Confirm payments"
+        description="Sample payment lodgements still pending confirmation."
+      />
+      <SampleCards
+        items={[
+          {
+            label: "Pending",
+            value: String(rows.length),
+            hint: rows.length ? "Awaiting confirm action" : "None waiting",
+          },
+        ]}
+      />
+      {note ? <p className="text-sm text-navy">{note}</p> : null}
+      {rows.length === 0 ? (
+        <p className="rounded-2xl border border-dashed border-line bg-card px-6 py-14 text-center text-sm text-muted">
+          No pending sample payments.
+        </p>
+      ) : (
+        <div className="overflow-hidden rounded-2xl border border-line bg-card shadow-sm">
+          <table className="w-full min-w-[720px] text-left text-sm">
+            <thead className="bg-[#f7f9fb] text-xs text-muted">
+              <tr>
+                <th className="px-4 py-3 font-medium">Payment</th>
+                <th className="px-4 py-3 font-medium">Client</th>
+                <th className="px-4 py-3 font-medium">Amount</th>
+                <th className="px-4 py-3 font-medium">Method</th>
+                <th className="px-4 py-3 font-medium">Status</th>
+                <th className="px-4 py-3 font-medium">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((payment) => (
+                <tr key={payment.id} className="border-t border-line">
+                  <td className="px-4 py-3">
+                    <Link href={`/payments/${payment.id}`} className="font-medium text-navy hover:underline">
+                      {payment.number}
+                    </Link>
+                  </td>
+                  <td className="px-4 py-3">{clientName(data, payment.clientId)}</td>
+                  <td className="px-4 py-3 tabular-nums">{formatSar(payment.amountSar)}</td>
+                  <td className="px-4 py-3">{payment.method}</td>
+                  <td className="px-4 py-3">
+                    <StatusBadge value={payment.status} />
+                  </td>
+                  <td className="px-4 py-3">
+                    <button
+                      type="button"
+                      className="h-9 rounded-lg bg-navy px-3 text-sm font-medium text-white"
+                      onClick={() => {
+                        updatePaymentStatus(payment.id, "Received");
+                        setNote(`${payment.number} confirmed as Received · ${formatSar(payment.amountSar)}.`);
+                      }}
+                    >
+                      Confirm
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -1026,13 +1504,120 @@ export function PaymentsStatementsView() {
 }
 
 export function PaymentsFollowUpsView() {
+  const { data, addFollowUp, markFollowUpSent } = usePortal();
+  const openInvoices = data.invoices.filter(
+    (invoice) => invoice.status === "Pending" || invoice.status === "Overdue",
+  );
+  const [invoiceId, setInvoiceId] = useState(openInvoices[0]?.id ?? "");
+  const [channel, setChannel] = useState<"Email" | "Phone" | "Portal note">("Email");
+  const [nextOn, setNextOn] = useState(karachiTodayIso());
+  const [note, setNote] = useState("");
+  const [confirm, setConfirm] = useState("");
+
   return (
     <div className="mx-auto grid max-w-[1440px] gap-5">
       <PageHeader title="Auto follow-ups" description="Sample schedule for payment follow-up reminders." />
-      <SampleEmpty
-        title="No automatic follow-ups configured"
-        body="This demonstration portal does not send live reminders. Use Payment reminders for open sample balances."
-      />
+      <form
+        className="grid gap-4 rounded-2xl border border-line bg-card p-5 shadow-sm"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const invoice = data.invoices.find((item) => item.id === invoiceId);
+          if (!invoice) {
+            setConfirm("Choose an open sample invoice");
+            return;
+          }
+          addFollowUp({
+            invoiceId: invoice.id,
+            clientId: invoice.clientId,
+            nextOn,
+            channel,
+            status: "Scheduled",
+            note: note.trim() || `Sample follow-up for ${invoice.number}`,
+          });
+          setNote("");
+          setConfirm(`Follow-up scheduled for ${invoice.number}.`);
+        }}
+      >
+        <h2 className="text-sm font-medium text-navy">Schedule follow-up</h2>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <label className="grid gap-1 text-sm font-medium text-ink">
+            Invoice
+            <select value={invoiceId} onChange={(event) => setInvoiceId(event.target.value)} className={field}>
+              {openInvoices.map((invoice) => (
+                <option key={invoice.id} value={invoice.id}>
+                  {invoice.number} · {clientName(data, invoice.clientId)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-1 text-sm font-medium text-ink">
+            Channel
+            <select
+              value={channel}
+              onChange={(event) => setChannel(event.target.value as "Email" | "Phone" | "Portal note")}
+              className={field}
+            >
+              <option value="Email">Email</option>
+              <option value="Phone">Phone</option>
+              <option value="Portal note">Portal note</option>
+            </select>
+          </label>
+          <label className="grid gap-1 text-sm font-medium text-ink">
+            Next on
+            <input type="date" value={nextOn} onChange={(event) => setNextOn(event.target.value)} className={field} />
+          </label>
+        </div>
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          Note
+          <input value={note} onChange={(event) => setNote(event.target.value)} className={field} />
+        </label>
+        <button type="submit" className="h-10 w-fit rounded-lg bg-navy px-4 text-sm font-medium text-white">
+          Schedule
+        </button>
+        {confirm ? <p className="text-sm text-muted">{confirm}</p> : null}
+      </form>
+      <div className="overflow-hidden rounded-2xl border border-line bg-card shadow-sm">
+        <table className="w-full min-w-[720px] text-left text-sm">
+          <thead className="bg-[#f7f9fb] text-xs text-muted">
+            <tr>
+              <th className="px-4 py-3 font-medium">Client</th>
+              <th className="px-4 py-3 font-medium">Invoice</th>
+              <th className="px-4 py-3 font-medium">Next on</th>
+              <th className="px-4 py-3 font-medium">Channel</th>
+              <th className="px-4 py-3 font-medium">Status</th>
+              <th className="px-4 py-3 font-medium">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.followUps.map((row) => (
+              <tr key={row.id} className="border-t border-line">
+                <td className="px-4 py-3">{clientName(data, row.clientId)}</td>
+                <td className="px-4 py-3">
+                  <Link href={`/invoices/${row.invoiceId}`} className="text-navy hover:underline">
+                    {data.invoices.find((invoice) => invoice.id === row.invoiceId)?.number ?? row.invoiceId}
+                  </Link>
+                </td>
+                <td className="px-4 py-3 tabular-nums">{formatDate(row.nextOn)}</td>
+                <td className="px-4 py-3">{row.channel}</td>
+                <td className="px-4 py-3">{row.status}</td>
+                <td className="px-4 py-3">
+                  {row.status === "Scheduled" ? (
+                    <button
+                      type="button"
+                      className="rounded-lg border border-line px-3 py-1.5 text-sm text-navy"
+                      onClick={() => markFollowUpSent(row.id)}
+                    >
+                      Mark sent
+                    </button>
+                  ) : (
+                    <span className="text-xs text-muted">—</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

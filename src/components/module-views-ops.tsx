@@ -1,22 +1,42 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useState } from "react";
+import { FormEvent, useMemo, useState } from "react";
 import { StatusBadge } from "@/components/status-badge";
 import {
   SampleCards,
-  SampleEmpty,
   SampleFormPage,
   SampleNotice,
   SampleTablePage,
 } from "@/components/sample-module";
 import { PageHeader, PrimaryLink } from "@/components/page-header";
-import { formatDate, formatSar } from "@/lib/format";
+import { formatDate, formatMonth, formatSar, karachiTodayIso } from "@/lib/format";
 import { clientName, deskLabel } from "@/lib/lookups";
 import { reportSummaries } from "@/lib/metrics";
+import { EXPENSE_CATEGORIES, SALARY_STATUSES, type ExpenseCategory, type SalaryStatus } from "@/lib/types";
 import { usePortal } from "@/lib/store";
 
 const field = "h-10 w-full rounded-lg border border-line bg-white px-3 text-sm text-ink";
+
+const SAMPLE_WORKBOOKS = [
+  {
+    id: "jobs",
+    name: "Sample jobs workbook",
+    rows: [
+      { colA: "GTI-JOB-IMPORT-1", colB: "Sample Client — North Yard", colC: "Inspection", colD: "Offline bay check" },
+      { colA: "GTI-JOB-IMPORT-2", colB: "Sample Client — Gulf Workshop", colC: "Testing", colD: "Coupon hardness set" },
+      { colA: "GTI-JOB-IMPORT-3", colB: "Sample Client — Red Dune Plant", colC: "NDT", colD: "Seam scan package" },
+    ],
+  },
+  {
+    id: "clients",
+    name: "Sample clients workbook",
+    rows: [
+      { colA: "GTI-C-IMPORT-1", colB: "Sample Client — Coastal Yard", colC: "Jubail", colD: "Active" },
+      { colA: "GTI-C-IMPORT-2", colB: "Sample Client — Inland Depot", colC: "Riyadh", colD: "Active" },
+    ],
+  },
+] as const;
 
 export function TeamEmployeesView() {
   const { data } = usePortal();
@@ -40,17 +60,108 @@ export function TeamEmployeesView() {
 }
 
 export function TeamSalaryView() {
+  const { data, addSalary } = usePortal();
+  const [deskId, setDeskId] = useState(data.desks[0]?.id ?? "");
+  const [month, setMonth] = useState(karachiTodayIso().slice(0, 7));
+  const [amount, setAmount] = useState("12000");
+  const [status, setStatus] = useState<SalaryStatus>("Recorded");
+  const [note, setNote] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState("");
+
   return (
-    <SampleFormPage
-      title="Record salary"
-      description="Sample payroll note for a desk. Demonstration only — no live payroll posting."
-    >
-      <SampleNotice>Salary figures are not stored in the GTI sample books. Use desk codes only.</SampleNotice>
-      <p className="mt-4 text-sm text-muted">Open the employee register to choose a desk, then keep payroll outside this portal.</p>
-      <div className="mt-4">
-        <PrimaryLink href="/team/employees">Open employees</PrimaryLink>
-      </div>
-    </SampleFormPage>
+    <div className="mx-auto grid max-w-[1440px] gap-5">
+      <PageHeader title="Record salary" description="Sample payroll record for a desk. Demonstration only." />
+      <SampleFormPage title="New salary record" description="Desk codes only — no personal names.">
+        <form
+          className="grid gap-4"
+          onSubmit={(event: FormEvent) => {
+            event.preventDefault();
+            const amountSar = Number(amount);
+            if (!deskId) {
+              setError("Choose a sample desk");
+              return;
+            }
+            if (!Number.isFinite(amountSar) || amountSar <= 0) {
+              setError("Enter a valid amount greater than zero");
+              return;
+            }
+            if (!month) {
+              setError("Choose a month");
+              return;
+            }
+            addSalary({
+              deskId,
+              month,
+              amountSar,
+              status,
+              note: note.trim() || "Sample salary record",
+            });
+            setConfirm(`Salary recorded for ${deskLabel(data, deskId)} · ${formatMonth(`${month}-01`)} · ${formatSar(amountSar)}.`);
+            setError("");
+            setNote("");
+          }}
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="grid gap-1 text-sm font-medium text-ink">
+              Staff member (desk)
+              <select value={deskId} onChange={(event) => setDeskId(event.target.value)} className={field}>
+                {data.desks.map((desk) => (
+                  <option key={desk.id} value={desk.id}>
+                    {desk.code} · {desk.role}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-1 text-sm font-medium text-ink">
+              Month
+              <input type="month" value={month} onChange={(event) => setMonth(event.target.value)} className={field} />
+            </label>
+            <label className="grid gap-1 text-sm font-medium text-ink">
+              Amount (SAR)
+              <input type="number" min="1" value={amount} onChange={(event) => setAmount(event.target.value)} className={field} />
+            </label>
+            <label className="grid gap-1 text-sm font-medium text-ink">
+              Status
+              <select
+                value={status}
+                onChange={(event) => setStatus(event.target.value as SalaryStatus)}
+                className={field}
+              >
+                {SALARY_STATUSES.map((item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <label className="grid gap-1 text-sm font-medium text-ink">
+            Note
+            <input value={note} onChange={(event) => setNote(event.target.value)} className={field} />
+          </label>
+          <button type="submit" className="h-10 w-fit rounded-lg bg-navy px-4 text-sm font-medium text-white">
+            Save salary record
+          </button>
+          {error ? <p className="text-sm text-muted">{error}</p> : null}
+          {confirm ? <p className="text-sm text-navy">{confirm}</p> : null}
+        </form>
+      </SampleFormPage>
+      <SampleTablePage
+        title="Salary records"
+        description="Sample salary lines stored in this browser."
+        rows={data.salaries}
+        rowKey={(row) => row.id}
+        searchKeys={(row) => [row.number, deskLabel(data, row.deskId), row.month, row.status]}
+        columns={[
+          { key: "number", header: "Record", cell: (row) => row.number },
+          { key: "desk", header: "Desk", cell: (row) => deskLabel(data, row.deskId) },
+          { key: "month", header: "Month", cell: (row) => formatMonth(`${row.month}-01`) },
+          { key: "amount", header: "Amount", cell: (row) => formatSar(row.amountSar) },
+          { key: "status", header: "Status", cell: (row) => row.status },
+        ]}
+      />
+    </div>
   );
 }
 
@@ -93,13 +204,97 @@ export function TeamTodosView() {
 }
 
 export function TeamLeaveView() {
+  const { data, addLeave, setLeaveStatus } = usePortal();
+  const [deskId, setDeskId] = useState(data.desks[0]?.id ?? "");
+  const [from, setFrom] = useState(karachiTodayIso());
+  const [to, setTo] = useState(karachiTodayIso());
+  const [reason, setReason] = useState("");
+  const [confirm, setConfirm] = useState("");
+
   return (
     <div className="mx-auto grid max-w-[1440px] gap-5">
       <PageHeader title="Leave" description="Sample leave register for inspection desks." />
-      <SampleEmpty
-        title="No sample leave records"
-        body="Leave is not loaded in the GTI sample books. Desk availability still appears on the inspectors page."
-      />
+      <form
+        className="grid gap-4 rounded-2xl border border-line bg-card p-5 shadow-sm"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!reason.trim()) {
+            setConfirm("Add a leave reason");
+            return;
+          }
+          addLeave({ deskId, from, to, reason: reason.trim(), status: "Pending" });
+          setReason("");
+          setConfirm("Sample leave request added as Pending.");
+        }}
+      >
+        <h2 className="text-sm font-medium text-navy">Request leave</h2>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <label className="grid gap-1 text-sm font-medium text-ink">
+            Desk
+            <select value={deskId} onChange={(event) => setDeskId(event.target.value)} className={field}>
+              {data.desks.map((desk) => (
+                <option key={desk.id} value={desk.id}>
+                  {desk.code}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-1 text-sm font-medium text-ink">
+            From
+            <input type="date" value={from} onChange={(event) => setFrom(event.target.value)} className={field} />
+          </label>
+          <label className="grid gap-1 text-sm font-medium text-ink">
+            To
+            <input type="date" value={to} onChange={(event) => setTo(event.target.value)} className={field} />
+          </label>
+        </div>
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          Reason
+          <input value={reason} onChange={(event) => setReason(event.target.value)} className={field} />
+        </label>
+        <button type="submit" className="h-10 w-fit rounded-lg bg-navy px-4 text-sm font-medium text-white">
+          Add leave
+        </button>
+        {confirm ? <p className="text-sm text-muted">{confirm}</p> : null}
+      </form>
+      <div className="overflow-hidden rounded-2xl border border-line bg-card shadow-sm">
+        <table className="w-full min-w-[720px] text-left text-sm">
+          <thead className="bg-[#f7f9fb] text-xs text-muted">
+            <tr>
+              <th className="px-4 py-3 font-medium">Desk</th>
+              <th className="px-4 py-3 font-medium">From</th>
+              <th className="px-4 py-3 font-medium">To</th>
+              <th className="px-4 py-3 font-medium">Reason</th>
+              <th className="px-4 py-3 font-medium">Status</th>
+              <th className="px-4 py-3 font-medium">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.leave.map((row) => (
+              <tr key={row.id} className="border-t border-line">
+                <td className="px-4 py-3">{deskLabel(data, row.deskId)}</td>
+                <td className="px-4 py-3 tabular-nums">{formatDate(row.from)}</td>
+                <td className="px-4 py-3 tabular-nums">{formatDate(row.to)}</td>
+                <td className="px-4 py-3">{row.reason}</td>
+                <td className="px-4 py-3">{row.status}</td>
+                <td className="px-4 py-3">
+                  {row.status === "Pending" ? (
+                    <button
+                      type="button"
+                      className="rounded-lg border border-line px-3 py-1.5 text-sm text-navy"
+                      onClick={() => setLeaveStatus(row.id, "Approved")}
+                    >
+                      Approve
+                    </button>
+                  ) : (
+                    <span className="text-xs text-muted">—</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -132,12 +327,97 @@ export function TeamAttendanceView() {
 }
 
 export function TeamPettyCashView() {
+  const { data, addPettyCash } = usePortal();
+  const [deskId, setDeskId] = useState(data.desks[0]?.id ?? "");
+  const [direction, setDirection] = useState<"In" | "Out">("Out");
+  const [amount, setAmount] = useState("100");
+  const [date, setDate] = useState(karachiTodayIso());
+  const [note, setNote] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const balance = data.pettyCash.reduce(
+    (sum, line) => sum + (line.direction === "In" ? line.amountSar : -line.amountSar),
+    0,
+  );
+
   return (
     <div className="mx-auto grid max-w-[1440px] gap-5">
       <PageHeader title="Petty cash" description="Sample petty-cash book for the manager desk." />
-      <SampleEmpty
-        title="No sample petty-cash lines"
-        body="Petty cash is not part of the loaded sample registers. Payments stay on the payments module."
+      <SampleCards items={[{ label: "Sample float", value: formatSar(balance), hint: "In minus Out" }]} />
+      <form
+        className="grid gap-4 rounded-2xl border border-line bg-card p-5 shadow-sm"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const amountSar = Number(amount);
+          if (!Number.isFinite(amountSar) || amountSar <= 0) {
+            setConfirm("Enter a valid amount");
+            return;
+          }
+          addPettyCash({
+            deskId,
+            direction,
+            amountSar,
+            date,
+            note: note.trim() || "Sample petty-cash line",
+          });
+          setConfirm(`${direction} ${formatSar(amountSar)} recorded.`);
+          setNote("");
+        }}
+      >
+        <h2 className="text-sm font-medium text-navy">Add line</h2>
+        <div className="grid gap-4 sm:grid-cols-4">
+          <label className="grid gap-1 text-sm font-medium text-ink">
+            Desk
+            <select value={deskId} onChange={(event) => setDeskId(event.target.value)} className={field}>
+              {data.desks.map((desk) => (
+                <option key={desk.id} value={desk.id}>
+                  {desk.code}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-1 text-sm font-medium text-ink">
+            Direction
+            <select
+              value={direction}
+              onChange={(event) => setDirection(event.target.value as "In" | "Out")}
+              className={field}
+            >
+              <option value="In">In</option>
+              <option value="Out">Out</option>
+            </select>
+          </label>
+          <label className="grid gap-1 text-sm font-medium text-ink">
+            Amount
+            <input type="number" min="1" value={amount} onChange={(event) => setAmount(event.target.value)} className={field} />
+          </label>
+          <label className="grid gap-1 text-sm font-medium text-ink">
+            Date
+            <input type="date" value={date} onChange={(event) => setDate(event.target.value)} className={field} />
+          </label>
+        </div>
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          Note
+          <input value={note} onChange={(event) => setNote(event.target.value)} className={field} />
+        </label>
+        <button type="submit" className="h-10 w-fit rounded-lg bg-navy px-4 text-sm font-medium text-white">
+          Save line
+        </button>
+        {confirm ? <p className="text-sm text-muted">{confirm}</p> : null}
+      </form>
+      <SampleTablePage
+        title="Petty-cash lines"
+        description="Sample float movements."
+        rows={data.pettyCash}
+        rowKey={(row) => row.id}
+        searchKeys={(row) => [row.number, deskLabel(data, row.deskId), row.note, row.direction]}
+        columns={[
+          { key: "number", header: "Line", cell: (row) => row.number },
+          { key: "desk", header: "Desk", cell: (row) => deskLabel(data, row.deskId) },
+          { key: "dir", header: "In/Out", cell: (row) => row.direction },
+          { key: "amount", header: "Amount", cell: (row) => formatSar(row.amountSar) },
+          { key: "date", header: "Date", cell: (row) => formatDate(row.date) },
+          { key: "note", header: "Note", cell: (row) => row.note },
+        ]}
       />
     </div>
   );
@@ -171,32 +451,164 @@ export function TeamTravelView() {
 }
 
 export function TeamCashHandoverView() {
+  const { data, addCashHandover, acceptCashHandover } = usePortal();
+  const [fromDeskId, setFromDeskId] = useState(data.desks[0]?.id ?? "");
+  const [toDeskId, setToDeskId] = useState(data.desks[1]?.id ?? data.desks[0]?.id ?? "");
+  const [amount, setAmount] = useState("250");
+  const [date, setDate] = useState(karachiTodayIso());
+  const [note, setNote] = useState("");
+  const [confirm, setConfirm] = useState("");
+
   return (
     <div className="mx-auto grid max-w-[1440px] gap-5">
       <PageHeader title="Cash handover" description="Sample cash handover sheet between desks." />
-      <SampleEmpty
-        title="No sample handovers"
-        body="Cash handover slips are not loaded in this demonstration. Use payments received for cleared sample receipts."
-      />
+      <form
+        className="grid gap-4 rounded-2xl border border-line bg-card p-5 shadow-sm"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const amountSar = Number(amount);
+          if (fromDeskId === toDeskId) {
+            setConfirm("Choose two different desks");
+            return;
+          }
+          if (!Number.isFinite(amountSar) || amountSar <= 0) {
+            setConfirm("Enter a valid amount");
+            return;
+          }
+          addCashHandover({
+            fromDeskId,
+            toDeskId,
+            amountSar,
+            date,
+            status: "Pending",
+            note: note.trim() || "Sample cash handover",
+          });
+          setConfirm("Handover slip created as Pending.");
+          setNote("");
+        }}
+      >
+        <h2 className="text-sm font-medium text-navy">New handover</h2>
+        <div className="grid gap-4 sm:grid-cols-4">
+          <label className="grid gap-1 text-sm font-medium text-ink">
+            From desk
+            <select value={fromDeskId} onChange={(event) => setFromDeskId(event.target.value)} className={field}>
+              {data.desks.map((desk) => (
+                <option key={desk.id} value={desk.id}>
+                  {desk.code}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-1 text-sm font-medium text-ink">
+            To desk
+            <select value={toDeskId} onChange={(event) => setToDeskId(event.target.value)} className={field}>
+              {data.desks.map((desk) => (
+                <option key={desk.id} value={desk.id}>
+                  {desk.code}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-1 text-sm font-medium text-ink">
+            Amount
+            <input type="number" min="1" value={amount} onChange={(event) => setAmount(event.target.value)} className={field} />
+          </label>
+          <label className="grid gap-1 text-sm font-medium text-ink">
+            Date
+            <input type="date" value={date} onChange={(event) => setDate(event.target.value)} className={field} />
+          </label>
+        </div>
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          Note
+          <input value={note} onChange={(event) => setNote(event.target.value)} className={field} />
+        </label>
+        <button type="submit" className="h-10 w-fit rounded-lg bg-navy px-4 text-sm font-medium text-white">
+          Create handover
+        </button>
+        {confirm ? <p className="text-sm text-muted">{confirm}</p> : null}
+      </form>
+      <div className="overflow-hidden rounded-2xl border border-line bg-card shadow-sm">
+        <table className="w-full min-w-[720px] text-left text-sm">
+          <thead className="bg-[#f7f9fb] text-xs text-muted">
+            <tr>
+              <th className="px-4 py-3 font-medium">Slip</th>
+              <th className="px-4 py-3 font-medium">From</th>
+              <th className="px-4 py-3 font-medium">To</th>
+              <th className="px-4 py-3 font-medium">Amount</th>
+              <th className="px-4 py-3 font-medium">Status</th>
+              <th className="px-4 py-3 font-medium">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.cashHandovers.map((row) => (
+              <tr key={row.id} className="border-t border-line">
+                <td className="px-4 py-3">{row.number}</td>
+                <td className="px-4 py-3">{deskLabel(data, row.fromDeskId)}</td>
+                <td className="px-4 py-3">{deskLabel(data, row.toDeskId)}</td>
+                <td className="px-4 py-3 tabular-nums">{formatSar(row.amountSar)}</td>
+                <td className="px-4 py-3">{row.status}</td>
+                <td className="px-4 py-3">
+                  {row.status === "Pending" ? (
+                    <button
+                      type="button"
+                      className="rounded-lg border border-line px-3 py-1.5 text-sm text-navy"
+                      onClick={() => acceptCashHandover(row.id)}
+                    >
+                      Accept
+                    </button>
+                  ) : (
+                    <span className="text-xs text-muted">Accepted</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
 
 export function TeamRecordExpenseView() {
-  const { data } = usePortal();
+  const { data, addExpense } = usePortal();
   const [deskId, setDeskId] = useState(data.desks[0]?.id ?? "");
+  const [category, setCategory] = useState<ExpenseCategory>("Travel");
+  const [amount, setAmount] = useState("250");
+  const [date, setDate] = useState(karachiTodayIso());
   const [note, setNote] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState("");
+
   return (
-    <SampleFormPage
-      title="Record expense"
-      description="Note a sample desk expense. Demonstration only."
-    >
+    <SampleFormPage title="Record expense" description="Save a sample desk expense into the expenses list.">
       <form
         className="grid gap-4"
         onSubmit={(event: FormEvent) => {
           event.preventDefault();
-          const desk = data.desks.find((item) => item.id === deskId);
-          setNote(desk ? `Sample expense noted against ${desk.code}. Not posted outside this browser.` : "Choose a desk");
+          const amountSar = Number(amount);
+          if (!deskId) {
+            setError("Choose a desk");
+            return;
+          }
+          if (!Number.isFinite(amountSar) || amountSar <= 0) {
+            setError("Enter a valid amount greater than zero");
+            return;
+          }
+          if (!date) {
+            setError("Choose a date");
+            return;
+          }
+          const id = addExpense({
+            deskId,
+            category,
+            amountSar,
+            date,
+            note: note.trim() || "Sample expense",
+          });
+          setConfirm(`Expense saved (${formatSar(amountSar)}). It appears on the Expenses list.`);
+          setError("");
+          setNote("");
+          void id;
         }}
       >
         <label className="grid gap-1 text-sm font-medium text-ink">
@@ -209,32 +621,73 @@ export function TeamRecordExpenseView() {
             ))}
           </select>
         </label>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <label className="grid gap-1 text-sm font-medium text-ink">
+            Amount (SAR)
+            <input type="number" min="1" value={amount} onChange={(event) => setAmount(event.target.value)} className={field} />
+          </label>
+          <label className="grid gap-1 text-sm font-medium text-ink">
+            Date
+            <input type="date" value={date} onChange={(event) => setDate(event.target.value)} className={field} />
+          </label>
+          <label className="grid gap-1 text-sm font-medium text-ink">
+            Category
+            <select
+              value={category}
+              onChange={(event) => setCategory(event.target.value as ExpenseCategory)}
+              className={field}
+            >
+              {EXPENSE_CATEGORIES.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
         <label className="grid gap-1 text-sm font-medium text-ink">
           Note
-          <input className={field} placeholder="Sample travel or site expense note" />
+          <input
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+            className={field}
+            placeholder="Sample travel or site expense note"
+          />
         </label>
-        <button type="submit" className="h-10 w-fit rounded-lg bg-navy px-4 text-sm font-medium text-white">
-          Save sample note
-        </button>
-        {note ? <p className="text-sm text-muted">{note}</p> : null}
+        <div className="flex flex-wrap gap-3">
+          <button type="submit" className="h-10 rounded-lg bg-navy px-4 text-sm font-medium text-white">
+            Save expense
+          </button>
+          <PrimaryLink href="/team/expenses">Open expenses list</PrimaryLink>
+        </div>
+        {error ? <p className="text-sm text-muted">{error}</p> : null}
+        {confirm ? <p className="text-sm text-navy">{confirm}</p> : null}
       </form>
     </SampleFormPage>
   );
 }
 
 export function TeamExpensesView() {
+  const { data } = usePortal();
   return (
-    <div className="mx-auto grid max-w-[1440px] gap-5">
-      <PageHeader
-        title="Expenses"
-        description="Sample expense list for inspection desks."
-        action={<PrimaryLink href="/team/record-expense">Record expense</PrimaryLink>}
-      />
-      <SampleEmpty
-        title="No sample expenses listed"
-        body="Expense lines are not stored in the loaded sample books. Use Record expense for a demonstration note."
-      />
-    </div>
+    <SampleTablePage
+      title="Expenses"
+      description="Sample expense list for inspection desks."
+      action={<PrimaryLink href="/team/record-expense">Record expense</PrimaryLink>}
+      rows={data.expenses}
+      rowKey={(row) => row.id}
+      searchKeys={(row) => [row.number, deskLabel(data, row.deskId), row.category, row.note]}
+      emptyTitle="No sample expenses listed"
+      emptyBody="Use Record expense to add a demonstration line."
+      columns={[
+        { key: "number", header: "Expense", cell: (row) => row.number },
+        { key: "desk", header: "Desk", cell: (row) => deskLabel(data, row.deskId) },
+        { key: "category", header: "Category", cell: (row) => row.category },
+        { key: "amount", header: "Amount", cell: (row) => formatSar(row.amountSar) },
+        { key: "date", header: "Date", cell: (row) => formatDate(row.date) },
+        { key: "note", header: "Note", cell: (row) => row.note },
+      ]}
+    />
   );
 }
 
@@ -626,13 +1079,104 @@ export function ReportsTargetsView() {
 }
 
 export function ReportsIncentivesView() {
+  const { data, addIncentive, approveIncentive } = usePortal();
+  const [deskId, setDeskId] = useState(data.desks[0]?.id ?? "");
+  const [month, setMonth] = useState(karachiTodayIso().slice(0, 7));
+  const [amount, setAmount] = useState("500");
+  const [reason, setReason] = useState("");
+  const [confirm, setConfirm] = useState("");
+
   return (
     <div className="mx-auto grid max-w-[1440px] gap-5">
       <PageHeader title="Staff incentives" description="Sample incentive sheet for inspection desks." />
-      <SampleEmpty
-        title="No sample incentive lines"
-        body="Incentive schemes are not loaded in the GTI sample books. Use inspector performance for desk activity."
-      />
+      <form
+        className="grid gap-4 rounded-2xl border border-line bg-card p-5 shadow-sm"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const amountSar = Number(amount);
+          if (!Number.isFinite(amountSar) || amountSar <= 0) {
+            setConfirm("Enter a valid amount");
+            return;
+          }
+          addIncentive({
+            deskId,
+            month,
+            amountSar,
+            reason: reason.trim() || "Sample incentive",
+            status: "Proposed",
+          });
+          setReason("");
+          setConfirm("Incentive proposed.");
+        }}
+      >
+        <h2 className="text-sm font-medium text-navy">Propose incentive</h2>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <label className="grid gap-1 text-sm font-medium text-ink">
+            Desk
+            <select value={deskId} onChange={(event) => setDeskId(event.target.value)} className={field}>
+              {data.desks.map((desk) => (
+                <option key={desk.id} value={desk.id}>
+                  {desk.code}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-1 text-sm font-medium text-ink">
+            Month
+            <input type="month" value={month} onChange={(event) => setMonth(event.target.value)} className={field} />
+          </label>
+          <label className="grid gap-1 text-sm font-medium text-ink">
+            Amount
+            <input type="number" min="1" value={amount} onChange={(event) => setAmount(event.target.value)} className={field} />
+          </label>
+        </div>
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          Reason
+          <input value={reason} onChange={(event) => setReason(event.target.value)} className={field} />
+        </label>
+        <button type="submit" className="h-10 w-fit rounded-lg bg-navy px-4 text-sm font-medium text-white">
+          Propose
+        </button>
+        {confirm ? <p className="text-sm text-muted">{confirm}</p> : null}
+      </form>
+      <div className="overflow-hidden rounded-2xl border border-line bg-card shadow-sm">
+        <table className="w-full min-w-[720px] text-left text-sm">
+          <thead className="bg-[#f7f9fb] text-xs text-muted">
+            <tr>
+              <th className="px-4 py-3 font-medium">Desk</th>
+              <th className="px-4 py-3 font-medium">Month</th>
+              <th className="px-4 py-3 font-medium">Amount</th>
+              <th className="px-4 py-3 font-medium">Reason</th>
+              <th className="px-4 py-3 font-medium">Status</th>
+              <th className="px-4 py-3 font-medium">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.incentives.map((row) => (
+              <tr key={row.id} className="border-t border-line">
+                <td className="px-4 py-3">{deskLabel(data, row.deskId)}</td>
+                <td className="px-4 py-3">{formatMonth(`${row.month}-01`)}</td>
+                <td className="px-4 py-3 tabular-nums">{formatSar(row.amountSar)}</td>
+                <td className="px-4 py-3">{row.reason}</td>
+                <td className="px-4 py-3">{row.status}</td>
+                <td className="px-4 py-3">
+                  {row.status === "Proposed" ? (
+                    <button
+                      type="button"
+                      className="rounded-lg border border-line px-3 py-1.5 text-sm text-navy"
+                      onClick={() => approveIncentive(row.id)}
+                    >
+                      Approve
+                    </button>
+                  ) : (
+                    <span className="text-xs text-muted">Approved</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -777,32 +1321,141 @@ export function SettingsPriceListView() {
 }
 
 export function SettingsImportView() {
+  const [selectedId, setSelectedId] = useState<string>(SAMPLE_WORKBOOKS[0].id);
+  const [imported, setImported] = useState<ReadonlyArray<{ colA: string; colB: string; colC: string; colD: string }> | null>(null);
+  const [message, setMessage] = useState("");
+  const selected = useMemo(
+    () => SAMPLE_WORKBOOKS.find((book) => book.id === selectedId) ?? SAMPLE_WORKBOOKS[0],
+    [selectedId],
+  );
+
   return (
-    <SampleFormPage
-      title="Import from Excel"
-      description="Sample import tray. This demonstration does not read spreadsheet files."
-    >
-      <SampleNotice>Keep using the in-browser sample books. File import is shown for layout only.</SampleNotice>
-      <button type="button" className="mt-4 h-10 rounded-lg border border-line px-4 text-sm font-medium text-navy" disabled>
-        Choose sample workbook
-      </button>
-    </SampleFormPage>
+    <div className="mx-auto grid max-w-[1440px] gap-5">
+      <PageHeader
+        title="Import from Excel"
+        description="Pick a built-in sample workbook. Nothing is uploaded to a server."
+      />
+      <div className="rounded-2xl border border-line bg-card p-5 shadow-sm">
+        <SampleNotice>Demonstration import only — rows stay in this browser session view.</SampleNotice>
+        <label className="mt-4 grid gap-1 text-sm font-medium text-ink">
+          Sample workbook
+          <select value={selectedId} onChange={(event) => setSelectedId(event.target.value)} className={field}>
+            {SAMPLE_WORKBOOKS.map((book) => (
+              <option key={book.id} value={book.id}>
+                {book.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          className="mt-4 h-10 rounded-lg bg-navy px-4 text-sm font-medium text-white"
+          onClick={() => {
+            setImported(selected.rows);
+            setMessage(`Imported ${selected.rows.length} rows from ${selected.name}.`);
+          }}
+        >
+          Choose sample workbook
+        </button>
+        {message ? <p className="mt-4 text-sm text-navy">{message}</p> : null}
+      </div>
+      {imported ? (
+        <div className="overflow-hidden rounded-2xl border border-line bg-card shadow-sm">
+          <table className="w-full min-w-[640px] text-left text-sm">
+            <thead className="bg-[#f7f9fb] text-xs text-muted">
+              <tr>
+                <th className="px-4 py-3 font-medium">Code</th>
+                <th className="px-4 py-3 font-medium">Name / Client</th>
+                <th className="px-4 py-3 font-medium">Type / City</th>
+                <th className="px-4 py-3 font-medium">Detail</th>
+              </tr>
+            </thead>
+            <tbody>
+              {imported.map((row) => (
+                <tr key={row.colA} className="border-t border-line">
+                  <td className="px-4 py-3 font-medium text-navy">{row.colA}</td>
+                  <td className="px-4 py-3">{row.colB}</td>
+                  <td className="px-4 py-3">{row.colC}</td>
+                  <td className="px-4 py-3">{row.colD}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
 export function SettingsRegenerateView() {
-  const { data } = usePortal();
+  const { data, regenerateCertificate } = usePortal();
+  const [note, setNote] = useState("");
   const waiting = data.certificates.filter((certificate) => certificate.status === "Waiting").length;
+
   return (
-    <SampleFormPage
-      title="Regenerate certificates"
-      description="Sample maintenance action for certificate shells in this browser store."
-    >
-      <p className="text-sm text-muted">{waiting} sample certificates are waiting for review.</p>
-      <Link href="/certificates/review" className="mt-4 inline-flex h-10 items-center rounded-lg bg-navy px-4 text-sm font-medium text-white">
+    <div className="mx-auto grid max-w-[1440px] gap-5">
+      <PageHeader
+        title="Regenerate certificates"
+        description="Create a new sample certificate version/number and reset it for review."
+      />
+      <SampleCards
+        items={[
+          { label: "Certificates", value: String(data.certificates.length) },
+          { label: "Waiting", value: String(waiting) },
+        ]}
+      />
+      {note ? <p className="text-sm text-navy">{note}</p> : null}
+      <div className="overflow-hidden rounded-2xl border border-line bg-card shadow-sm">
+        <table className="w-full min-w-[720px] text-left text-sm">
+          <thead className="bg-[#f7f9fb] text-xs text-muted">
+            <tr>
+              <th className="px-4 py-3 font-medium">Certificate</th>
+              <th className="px-4 py-3 font-medium">Client</th>
+              <th className="px-4 py-3 font-medium">Version</th>
+              <th className="px-4 py-3 font-medium">Status</th>
+              <th className="px-4 py-3 font-medium">Opened</th>
+              <th className="px-4 py-3 font-medium">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.certificates.map((certificate) => (
+              <tr key={certificate.id} className="border-t border-line">
+                <td className="px-4 py-3">
+                  <Link href={`/certificates/${certificate.id}`} className="font-medium text-navy hover:underline">
+                    {certificate.number}
+                  </Link>
+                </td>
+                <td className="px-4 py-3">{clientName(data, certificate.clientId)}</td>
+                <td className="px-4 py-3 tabular-nums">v{certificate.version ?? 1}</td>
+                <td className="px-4 py-3">
+                  <StatusBadge value={certificate.status} />
+                </td>
+                <td className="px-4 py-3 tabular-nums">{formatDate(certificate.openedOn)}</td>
+                <td className="px-4 py-3">
+                  <button
+                    type="button"
+                    className="h-9 rounded-lg bg-navy px-3 text-sm font-medium text-white"
+                    onClick={() => {
+                      const number = regenerateCertificate(certificate.id);
+                      setNote(
+                        number
+                          ? `Regenerated as ${number}. Status set to Waiting with today's sample date.`
+                          : "Could not regenerate that certificate.",
+                      );
+                    }}
+                  >
+                    Regenerate
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Link href="/certificates/review" className="text-sm font-medium text-navy hover:underline">
         Open certificate review
       </Link>
-    </SampleFormPage>
+    </div>
   );
 }
 

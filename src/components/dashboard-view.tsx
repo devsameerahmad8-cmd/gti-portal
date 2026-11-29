@@ -5,6 +5,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { Icon, type IconName } from "@/components/icons";
 import { RevenueChart } from "@/components/revenue-chart";
 import { StatusBadge } from "@/components/status-badge";
+import { answerPortalQuestion } from "@/lib/ask";
 import {
   formatDate,
   formatLong,
@@ -12,10 +13,11 @@ import {
   formatSar,
   greetingForHour,
   karachiHour,
+  karachiTodayIso,
 } from "@/lib/format";
 import { clientName } from "@/lib/lookups";
 import { dashboardMetrics } from "@/lib/metrics";
-import { SAMPLE_MONTH_END, SAMPLE_MONTH_START, SAMPLE_TODAY } from "@/lib/seed";
+import { SAMPLE_MONTH_END, SAMPLE_MONTH_START } from "@/lib/seed";
 import { usePortal } from "@/lib/store";
 
 const month = `from=${SAMPLE_MONTH_START}&to=${SAMPLE_MONTH_END}`;
@@ -64,7 +66,9 @@ export function DashboardView() {
   const { data } = usePortal();
   const metrics = dashboardMetrics(data);
   const [greeting] = useState(() => greetingForHour(karachiHour()));
+  const [todayIso] = useState(() => karachiTodayIso());
   const [ask, setAsk] = useState("");
+  const [askQuestion, setAskQuestion] = useState("");
   const [askNote, setAskNote] = useState("");
 
   useEffect(() => {
@@ -127,11 +131,12 @@ export function DashboardView() {
     event.preventDefault();
     const q = ask.trim();
     if (!q) {
+      setAskQuestion("");
       setAskNote("Enter a short question about sample orders, certificates, or billing");
       return;
     }
-    setAskNote("Sample desk only — browse the modules below for this portal's demonstration records");
-    setAsk("");
+    setAskQuestion(q);
+    setAskNote(answerPortalQuestion(data, q));
   }
 
   return (
@@ -139,7 +144,7 @@ export function DashboardView() {
       <header className="grid gap-4">
         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
           <div>
-            <p className="text-sm text-muted">{formatLong(SAMPLE_TODAY)}</p>
+            <p className="text-sm text-muted">{formatLong(todayIso)}</p>
             <h1 className="mt-2 text-3xl font-medium tracking-tight text-navy">
               {greeting}, Manager desk
             </h1>
@@ -180,7 +185,24 @@ export function DashboardView() {
             Ask
           </button>
         </form>
-        {askNote ? <p className="text-sm text-muted">{askNote}</p> : null}
+        {askQuestion || askNote ? (
+          <div className="rounded-xl border border-line bg-[#f7f9fb] px-4 py-3">
+            {askQuestion ? (
+              <>
+                <p className="text-xs font-medium text-muted">Your question</p>
+                <p className="mt-1 text-sm text-ink">{askQuestion}</p>
+              </>
+            ) : null}
+            {askNote ? (
+              <>
+                <p className={`text-xs font-medium text-muted ${askQuestion ? "mt-3" : ""}`}>
+                  {askQuestion ? "Answer from sample books" : "Note"}
+                </p>
+                <p className="mt-1 text-sm leading-6 text-navy">{askNote}</p>
+              </>
+            ) : null}
+          </div>
+        ) : null}
       </header>
 
       <section
@@ -193,7 +215,7 @@ export function DashboardView() {
               Today
             </h2>
             <p className="mt-1 text-sm text-muted">
-              {formatLong(SAMPLE_TODAY)} · {attentionTotal} items need attention in the sample books
+              {formatLong(todayIso)} · {attentionTotal} items need attention in the sample books
             </p>
           </div>
           <div className="flex flex-wrap gap-4 text-sm">

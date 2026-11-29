@@ -105,6 +105,120 @@ export type Certificate = {
   issuedOn: string;
   expiryOn: string;
   verificationCode: string;
+  version: number;
+};
+
+export const EXPENSE_CATEGORIES = [
+  "Travel",
+  "Site supplies",
+  "Meals",
+  "Tools",
+  "Other",
+] as const;
+export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+
+export const SALARY_STATUSES = ["Draft", "Recorded", "Paid"] as const;
+export type SalaryStatus = (typeof SALARY_STATUSES)[number];
+
+export const LEAVE_STATUSES = ["Pending", "Approved", "Declined"] as const;
+export type LeaveStatus = (typeof LEAVE_STATUSES)[number];
+
+export const MESSAGE_STATUSES = ["Draft", "Sent"] as const;
+export type MessageStatus = (typeof MESSAGE_STATUSES)[number];
+
+export type Expense = {
+  id: string;
+  number: string;
+  deskId: string;
+  category: ExpenseCategory;
+  amountSar: number;
+  date: string;
+  note: string;
+};
+
+export type SalaryRecord = {
+  id: string;
+  number: string;
+  deskId: string;
+  month: string;
+  amountSar: number;
+  status: SalaryStatus;
+  note: string;
+};
+
+export type DeskMessage = {
+  id: string;
+  clientId: string;
+  subject: string;
+  body: string;
+  status: MessageStatus;
+  sentOn: string;
+};
+
+export type ClientFeedback = {
+  id: string;
+  clientId: string;
+  rating: number;
+  comment: string;
+  recordedOn: string;
+  status: "New" | "Reviewed";
+};
+
+export type SocialPost = {
+  id: string;
+  title: string;
+  body: string;
+  status: "Draft" | "Posted";
+  createdOn: string;
+};
+
+export type AutoFollowUp = {
+  id: string;
+  invoiceId: string;
+  clientId: string;
+  nextOn: string;
+  channel: "Email" | "Phone" | "Portal note";
+  status: "Scheduled" | "Sent" | "Paused";
+  note: string;
+};
+
+export type LeaveRecord = {
+  id: string;
+  deskId: string;
+  from: string;
+  to: string;
+  reason: string;
+  status: LeaveStatus;
+};
+
+export type PettyCashLine = {
+  id: string;
+  number: string;
+  deskId: string;
+  direction: "In" | "Out";
+  amountSar: number;
+  date: string;
+  note: string;
+};
+
+export type CashHandover = {
+  id: string;
+  number: string;
+  fromDeskId: string;
+  toDeskId: string;
+  amountSar: number;
+  date: string;
+  status: "Pending" | "Accepted";
+  note: string;
+};
+
+export type StaffIncentive = {
+  id: string;
+  deskId: string;
+  month: string;
+  amountSar: number;
+  reason: string;
+  status: "Proposed" | "Approved";
 };
 
 export type Quote = {
@@ -172,6 +286,16 @@ export type PortalData = {
   invoices: Invoice[];
   payments: Payment[];
   registers: RegisterItem[];
+  expenses: Expense[];
+  salaries: SalaryRecord[];
+  messages: DeskMessage[];
+  feedback: ClientFeedback[];
+  socialPosts: SocialPost[];
+  followUps: AutoFollowUp[];
+  leave: LeaveRecord[];
+  pettyCash: PettyCashLine[];
+  cashHandovers: CashHandover[];
+  incentives: StaffIncentive[];
 };
 
 export type OrderInput = Omit<Order, "id" | "number">;
@@ -180,3 +304,13 @@ export type QuoteInput = Omit<Quote, "id" | "number">;
 export type InvoiceInput = Omit<Invoice, "id" | "number">;
 export type PaymentInput = Omit<Payment, "id" | "number">;
 export type DeskInput = Omit<Desk, "id" | "code">;
+export type ExpenseInput = Omit<Expense, "id" | "number">;
+export type SalaryInput = Omit<SalaryRecord, "id" | "number">;
+export type MessageInput = Omit<DeskMessage, "id">;
+export type FeedbackInput = Omit<ClientFeedback, "id">;
+export type SocialPostInput = Omit<SocialPost, "id">;
+export type FollowUpInput = Omit<AutoFollowUp, "id">;
+export type LeaveInput = Omit<LeaveRecord, "id">;
+export type PettyCashInput = Omit<PettyCashLine, "id" | "number">;
+export type CashHandoverInput = Omit<CashHandover, "id" | "number">;
+export type IncentiveInput = Omit<StaffIncentive, "id">;

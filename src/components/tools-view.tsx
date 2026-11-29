@@ -15,7 +15,14 @@ export function ToolsView() {
   const [code, setCode] = useState("GTI-V-4107");
   const [clientId, setClientId] = useState(data.clients[0]?.id ?? "");
   const [net, setNet] = useState("10000");
-  const [issued, setIssued] = useState("2026-11-29");
+  const [issued, setIssued] = useState(() =>
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Karachi",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date()),
+  );
   const [terms, setTerms] = useState("14");
 
   const certificate = useMemo(
