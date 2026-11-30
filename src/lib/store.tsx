@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { addDays, addYears, riyadhTodayIso, nextCode } from "@/lib/format";
 import { receivedForInvoice } from "@/lib/lookups";
-import { buildSeed, DEFAULT_SETTINGS } from "@/lib/seed";
+import { buildSeed, DEFAULT_SETTINGS, SEED_DESK_PEOPLE } from "@/lib/seed";
 import type {
   AttendanceInput,
   CashHandoverInput,
@@ -192,13 +192,30 @@ function normalizeData(raw: PortalData): PortalData {
       paymentTermsDays: client.paymentTermsDays ?? 30,
       ownerDeskId: client.ownerDeskId ?? "",
     })),
-    desks: (raw.desks ?? []).map((desk) => ({
-      ...desk,
-      personName: desk.personName ?? "",
-      phone: desk.phone ?? "",
-      iqama: desk.iqama ?? "",
-      qualifications: desk.qualifications ?? [],
-    })),
+    desks: (raw.desks ?? []).map((desk) => {
+      // Backfill the sample person for the six seed desks when a book saved
+      // before person data existed has none. Only fills fields that are
+      // empty, so a name, phone, Iqama or qualification list the user has
+      // set is never overwritten.
+      const seedPerson = SEED_DESK_PEOPLE[desk.id];
+      const hasPerson = Boolean(desk.personName);
+      const qualifications = desk.qualifications ?? [];
+      return {
+        ...desk,
+        personName: desk.personName ?? "",
+        phone: desk.phone ?? "",
+        iqama: desk.iqama ?? "",
+        qualifications,
+        ...(hasPerson
+          ? {}
+          : {
+              personName: seedPerson?.personName ?? "",
+              phone: desk.phone || seedPerson?.phone || "",
+              iqama: desk.iqama || seedPerson?.iqama || "",
+              qualifications: qualifications.length > 0 ? qualifications : seedPerson?.qualifications ?? [],
+            }),
+      };
+    }),
     orders: (raw.orders ?? []).map((order) => ({ ...order, quoteId: order.quoteId ?? "" })),
     certificates: (raw.certificates ?? []).map((certificate) => ({
       ...certificate,

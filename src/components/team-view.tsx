@@ -21,7 +21,7 @@ export function TeamList() {
     return data.desks
       .filter((desk) => {
         if (filters.status !== "All" && desk.status !== filters.status) return false;
-        return includesQuery(filters.search, [desk.code, desk.personName, desk.role, desk.discipline, desk.base]);
+        return includesQuery(filters.search, [desk.code, desk.personName, desk.phone, desk.iqama, desk.role, desk.discipline, desk.base]);
       })
       .sort((a, b) => {
         if (filters.sort === "status") return a.status.localeCompare(b.status) || a.code.localeCompare(b.code);
@@ -63,6 +63,8 @@ export function TeamList() {
         columns={[
           { key: "code", header: "Desk", cell: (desk) => desk.code },
           { key: "person", header: "Person", cell: (desk) => desk.personName || "—" },
+          { key: "phone", header: "Phone", cell: (desk) => desk.phone || "—" },
+          { key: "iqama", header: "Iqama", cell: (desk) => desk.iqama || "—" },
           { key: "role", header: "Role", cell: (desk) => desk.role },
           { key: "discipline", header: "Discipline", cell: (desk) => desk.discipline },
           { key: "base", header: "Base", cell: (desk) => desk.base },

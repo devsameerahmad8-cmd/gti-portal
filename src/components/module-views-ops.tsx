@@ -10,6 +10,7 @@ import {
   SampleTablePage,
 } from "@/components/sample-module";
 import { PageHeader, PrimaryLink } from "@/components/page-header";
+import { buildHeaderIndex, importCell, matchServiceType, missingColumns, parseCsv } from "@/lib/csv-import";
 import { addDays, formatDate, formatMonth, formatSar, riyadhTodayIso } from "@/lib/format";
 import { clientName, personLabel } from "@/lib/lookups";
 import { reportSummaries } from "@/lib/metrics";
@@ -42,48 +43,6 @@ const SAMPLE_WORKBOOKS = [
   },
 ] as const;
 
-function parseCsv(text: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let inQuotes = false;
-  const pushField = () => {
-    row.push(field.trim());
-    field = "";
-  };
-  const pushRow = () => {
-    pushField();
-    if (row.some((cell) => cell !== "")) rows.push(row);
-    row = [];
-  };
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i];
-    if (inQuotes) {
-      if (char === '"') {
-        if (text[i + 1] === '"') {
-          field += '"';
-          i++;
-        } else {
-          inQuotes = false;
-        }
-      } else {
-        field += char;
-      }
-    } else if (char === '"') {
-      inQuotes = true;
-    } else if (char === ",") {
-      pushField();
-    } else if (char === "\n" || char === "\r") {
-      if (char === "\r" && text[i + 1] === "\n") i++;
-      pushRow();
-    } else {
-      field += char;
-    }
-  }
-  if (field !== "" || row.length > 0) pushRow();
-  return rows;
-}
-
 export function TeamEmployeesView() {
   const { data } = usePortal();
   return (
@@ -93,13 +52,43 @@ export function TeamEmployeesView() {
       rows={data.desks}
       rowKey={(row) => row.id}
       href={(row) => `/team/${row.id}`}
-      searchKeys={(row) => [row.code, row.personName, row.role, row.discipline, row.base, row.status]}
+      searchKeys={(row) => [row.code, row.personName, row.phone, row.iqama, row.role, row.discipline, row.base, row.status]}
       columns={[
         { key: "code", header: "Desk", cell: (row) => row.code },
         { key: "person", header: "Person", cell: (row) => row.personName || "—" },
+        { key: "phone", header: "Phone", cell: (row) => row.phone || "—" },
+        { key: "iqama", header: "Iqama", cell: (row) => row.iqama || "—" },
         { key: "role", header: "Role", cell: (row) => row.role },
         { key: "discipline", header: "Discipline", cell: (row) => row.discipline },
         { key: "base", header: "Base", cell: (row) => row.base },
+        {
+          key: "qualifications",
+          header: "Qualifications",
+          cell: (row) => {
+            if (row.qualifications.length === 0) return "—";
+            const soonest = [...row.qualifications].sort((a, b) => a.expiresOn.localeCompare(b.expiresOn))[0];
+            const days = Math.round(
+              (new Date(soonest.expiresOn).getTime() - new Date(riyadhTodayIso()).getTime()) / 86400000,
+            );
+            return (
+              <span className="flex flex-wrap items-center gap-2">
+                <span>
+                  {soonest.name}
+                  {row.qualifications.length > 1 ? ` +${row.qualifications.length - 1} more` : ""}
+                </span>
+                {days < 0 ? (
+                  <StatusBadge value="Expired" />
+                ) : days <= 60 ? (
+                  <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-950 ring-1 ring-inset ring-amber-200">
+                    Expires in {days} days
+                  </span>
+                ) : (
+                  <span className="text-muted">expires {formatDate(soonest.expiresOn)}</span>
+                )}
+              </span>
+            );
+          },
+        },
         { key: "status", header: "Status", cell: (row) => <StatusBadge value={row.status} /> },
       ]}
     />
@@ -1512,23 +1501,27 @@ export function SettingsImportView() {
       setReport("Nothing to parse — paste CSV text or choose a file.");
       return;
     }
-    const headerRow = parsed[0].map((cell) => cell.toLowerCase());
-    setHeaders(parsed[0]);
-    const missing = expected.filter((name) => !headerRow.includes(name));
+    const headerRow = parsed[0];
+    setHeaders(headerRow);
+    // Header matching is tolerant (trim, case-insensitive, aliases, BOM) —
+    // see src/lib/csv-import.ts. Never compare the raw header against a
+    // mixed-case name: lower-casing the header first makes "serviceType"
+    // unmatchable, which broke the orders import.
+    const index = buildHeaderIndex(headerRow, expected);
+    const missing = missingColumns(headerRow, expected);
     if (missing.length > 0) {
       setRows([]);
       setReport(`Missing columns: ${missing.join(", ")}. Expected: ${expected.join(", ")}.`);
       return;
     }
-    const indexOf = (name: string) => headerRow.indexOf(name);
     const checked: ImportRow[] = parsed.slice(1).map((cells, i) => {
-      const get = (name: string) => cells[indexOf(name)] ?? "";
+      const get = (name: string) => importCell(cells, index, name);
       let error = "";
       if (kind === "orders") {
         if (!get("title")) error = "Title is required";
         else if (!get("client")) error = "Client is required";
         else if (!data.clients.some((client) => client.name.toLowerCase() === get("client").toLowerCase())) error = `Unknown client “${get("client")}” — import the client first`;
-        else if (!(SERVICE_TYPES as readonly string[]).includes(get("serviceType"))) error = `Unknown service “${get("serviceType")}”`;
+        else if (!matchServiceType(get("serviceType"))) error = `Unknown service “${get("serviceType")}”`;
         else if (!/^\d{4}-\d{2}-\d{2}$/.test(get("date"))) error = "Date must be YYYY-MM-DD";
         else if (!get("site")) error = "Site is required";
       } else {
@@ -1550,18 +1543,18 @@ export function SettingsImportView() {
       setReport("No valid rows to import.");
       return;
     }
-    const headerRow = headers.map((cell) => cell.toLowerCase());
-    const indexOf = (name: string) => headerRow.indexOf(name);
+    const index = buildHeaderIndex(headers, expected);
     let added = 0;
     for (const row of valid) {
-      const get = (name: string) => row.cells[indexOf(name)] ?? "";
+      const get = (name: string) => importCell(row.cells, index, name);
       if (kind === "orders") {
         const client = data.clients.find((item) => item.name.toLowerCase() === get("client").toLowerCase());
-        if (!client) continue;
+        const service = matchServiceType(get("serviceType"));
+        if (!client || !service) continue;
         addOrder({
           clientId: client.id,
           quoteId: "",
-          serviceType: get("serviceType") as (typeof SERVICE_TYPES)[number],
+          serviceType: service,
           title: get("title"),
           date: get("date"),
           site: get("site"),

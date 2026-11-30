@@ -1,9 +1,66 @@
-import type { PortalData } from "@/lib/types";
+import type { DeskQualification, PortalData } from "@/lib/types";
 
 /** Anchor date used inside sample job/invoice seed rows (not the live UI “today”). */
 export const SAMPLE_TODAY = "2026-11-30";
 export const SAMPLE_MONTH_START = "2026-11-01";
 export const SAMPLE_MONTH_END = "2026-11-30";
+
+/**
+ * Sample person behind each seed desk. Names are marked "(Sample)", phones
+ * use the fake 000 range and Iqamas are sequential fake numbers — no real
+ * person. Single source of truth: used by the seed desks below and by the
+ * store to backfill books saved before person data existed.
+ */
+export const SEED_DESK_PEOPLE: Record<
+  string,
+  { personName: string; phone: string; iqama: string; qualifications: DeskQualification[] }
+> = {
+  d1: {
+    personName: "Fahad Alotaibi (Sample)",
+    phone: "+966 55 000 0101",
+    iqama: "2000000101",
+    qualifications: [
+      { id: "q-d1-1", name: "Lifting Equipment Inspection", expiresOn: "2027-03-15" },
+      { id: "q-d1-2", name: "Visual Inspection — Level II", expiresOn: "2027-08-01" },
+    ],
+  },
+  d2: {
+    personName: "Nasser Alqahtani (Sample)",
+    phone: "+966 55 000 0102",
+    iqama: "2000000102",
+    qualifications: [{ id: "q-d2-1", name: "NDT Level II — UT/MT", expiresOn: "2026-12-20" }],
+  },
+  d3: {
+    personName: "Saeed Alghamdi (Sample)",
+    phone: "+966 55 000 0103",
+    iqama: "2000000103",
+    qualifications: [{ id: "q-d3-1", name: "NDT Level II — RT/PT", expiresOn: "2027-06-30" }],
+  },
+  d4: {
+    personName: "Majed Alshammari (Sample)",
+    phone: "+966 55 000 0104",
+    iqama: "2000000104",
+    qualifications: [{ id: "q-d4-1", name: "Calibration Technician", expiresOn: "2027-01-15" }],
+  },
+  d5: {
+    personName: "Turki Aldossari (Sample)",
+    phone: "+966 55 000 0105",
+    iqama: "2000000105",
+    qualifications: [
+      { id: "q-d5-1", name: "Crane Inspection", expiresOn: "2026-12-05" },
+      { id: "q-d5-2", name: "Rigging Inspection", expiresOn: "2027-04-10" },
+    ],
+  },
+  d6: {
+    personName: "Rakan Almutairi (Sample)",
+    phone: "+966 55 000 0106",
+    iqama: "2000000106",
+    qualifications: [
+      { id: "q-d6-1", name: "Welding Inspection", expiresOn: "2027-09-01" },
+      { id: "q-d6-2", name: "Coating Inspection", expiresOn: "2026-11-15" },
+    ],
+  },
+};
 
 const SEED = {
   clients: [
@@ -161,12 +218,12 @@ const SEED = {
     },
   ],
   desks: [
-    { id: "d1", code: "GTI-D-01", role: "Field inspector", discipline: "Inspection", base: "Jubail desk", status: "On assignment" },
-    { id: "d2", code: "GTI-D-02", role: "Field inspector", discipline: "Testing", base: "Dammam desk", status: "On assignment" },
-    { id: "d3", code: "GTI-D-03", role: "NDT desk", discipline: "NDT", base: "Yanbu desk", status: "Available" },
-    { id: "d4", code: "GTI-D-04", role: "Calibration bench", discipline: "Calibration", base: "Khobar workshop", status: "Available" },
-    { id: "d5", code: "GTI-D-05", role: "Lifting examiner", discipline: "Lifting Equipment", base: "Jeddah desk", status: "On assignment" },
-    { id: "d6", code: "GTI-D-06", role: "Records review", discipline: "Inspection", base: "Review desk", status: "Available" },
+    { id: "d1", code: "GTI-D-01", role: "Field inspector", discipline: "Inspection", base: "Jubail desk", status: "On assignment", ...SEED_DESK_PEOPLE.d1 },
+    { id: "d2", code: "GTI-D-02", role: "Field inspector", discipline: "Testing", base: "Dammam desk", status: "On assignment", ...SEED_DESK_PEOPLE.d2 },
+    { id: "d3", code: "GTI-D-03", role: "NDT desk", discipline: "NDT", base: "Yanbu desk", status: "Available", ...SEED_DESK_PEOPLE.d3 },
+    { id: "d4", code: "GTI-D-04", role: "Calibration bench", discipline: "Calibration", base: "Khobar workshop", status: "Available", ...SEED_DESK_PEOPLE.d4 },
+    { id: "d5", code: "GTI-D-05", role: "Lifting examiner", discipline: "Lifting Equipment", base: "Jeddah desk", status: "On assignment", ...SEED_DESK_PEOPLE.d5 },
+    { id: "d6", code: "GTI-D-06", role: "Records review", discipline: "Inspection", base: "Review desk", status: "Available", ...SEED_DESK_PEOPLE.d6 },
   ],
   orders: [
     {
