@@ -1,7 +1,9 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { addDays, addYears, riyadhTodayIso, nextCode } from "@/lib/format";
+import { ensureFirebaseAuth, getFirebase, isFirebaseConfigured, type FirebaseClients } from "@/lib/firebase";
+import { loadBooksFromFirestore, saveBooksToFirestore } from "@/lib/firestore-books";
 import { receivedForInvoice } from "@/lib/lookups";
 import { buildSeed, DEFAULT_SETTINGS, SEED_DESK_PEOPLE } from "@/lib/seed";
 import type {
@@ -44,6 +46,8 @@ type SavedBooks = {
 type PortalContextValue = {
   data: PortalData;
   settings: Settings;
+  /** Where the books live: "off" = browser-local only (no Firebase config), "ready" = Firestore. */
+  cloud: "off" | "loading" | "ready" | "error";
   updateSettings: (patch: Partial<Settings>) => void;
   resetBooks: () => void;
   addClient: (input: ClientInput) => string;
@@ -255,23 +259,86 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [data, setData] = useState<PortalData>(() => buildSeed());
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [hydrated, setHydrated] = useState(false);
+  const [cloud, setCloud] = useState<"off" | "loading" | "ready" | "error">("off");
+  const cloudRef = useRef<FirebaseClients | null>(null);
+  // JSON of the books as last written to Firestore — the write-through
+  // effect skips a save when nothing changed (avoids a loop on load).
+  const lastSavedRef = useRef("");
 
   useEffect(() => {
+    let cancelled = false;
     queueMicrotask(() => {
-      try {
-        const raw = window.localStorage.getItem(STORAGE_KEY) ?? window.localStorage.getItem("gti-portal-books-v1");
-        if (raw) {
-          const saved = JSON.parse(raw) as { version?: number; data: PortalData; settings: Settings };
-          if ((saved.version === 1 || saved.version === 2 || saved.version === 3) && isPortalData(saved.data)) {
-            setData(normalizeData(saved.data));
-            setSettings({ ...DEFAULT_SETTINGS, ...saved.settings });
+      void (async () => {
+        // Browser-local books, if any — the fallback, and the migration
+        // source the first time Firebase is switched on.
+        let localData: PortalData | null = null;
+        let localSettings: Settings = DEFAULT_SETTINGS;
+        try {
+          const raw = window.localStorage.getItem(STORAGE_KEY) ?? window.localStorage.getItem("gti-portal-books-v1");
+          if (raw) {
+            const saved = JSON.parse(raw) as { version?: number; data: PortalData; settings: Settings };
+            if ((saved.version === 1 || saved.version === 2 || saved.version === 3) && isPortalData(saved.data)) {
+              localData = normalizeData(saved.data);
+              localSettings = { ...DEFAULT_SETTINGS, ...saved.settings };
+            }
           }
+        } catch {
+          localData = null;
         }
-      } catch {
-        setData(buildSeed());
-      }
-      setHydrated(true);
+
+        if (isFirebaseConfigured()) {
+          setCloud("loading");
+          try {
+            const fb = getFirebase();
+            if (!fb) throw new Error("Firebase config missing");
+            cloudRef.current = fb;
+            // Anonymous sign-in satisfies the auth-only Firestore rules.
+            await ensureFirebaseAuth(fb.auth);
+            const cloudBooks = await loadBooksFromFirestore(fb.db);
+            if (cancelled) return;
+            if (cloudBooks.seeded && cloudBooks.data) {
+              const nextData = normalizeData(cloudBooks.data);
+              const nextSettings = { ...DEFAULT_SETTINGS, ...(cloudBooks.settings ?? {}) };
+              lastSavedRef.current = JSON.stringify({ data: nextData, settings: nextSettings });
+              setData(nextData);
+              setSettings(nextSettings);
+            } else if (localData) {
+              // First run with Firebase: migrate this browser's books.
+              lastSavedRef.current = JSON.stringify({ data: localData, settings: localSettings });
+              setData(localData);
+              setSettings(localSettings);
+              await saveBooksToFirestore(fb.db, localData, localSettings);
+            } else {
+              // First run anywhere: seed the sample books into Firestore.
+              const seed = buildSeed();
+              lastSavedRef.current = JSON.stringify({ data: seed, settings: DEFAULT_SETTINGS });
+              setData(seed);
+              setSettings(DEFAULT_SETTINGS);
+              await saveBooksToFirestore(fb.db, seed, DEFAULT_SETTINGS);
+            }
+            if (cancelled) return;
+            setCloud("ready");
+          } catch (error) {
+            // Never break the portal because the cloud is unreachable or
+            // the rules reject the session — fall back to local books.
+            console.error("GTI portal: Firestore unavailable, using browser-local books.", error);
+            cloudRef.current = null;
+            if (localData) {
+              setData(localData);
+              setSettings(localSettings);
+            }
+            if (!cancelled) setCloud("error");
+          }
+        } else if (localData) {
+          setData(localData);
+          setSettings(localSettings);
+        }
+        if (!cancelled) setHydrated(true);
+      })();
     });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -280,10 +347,28 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
   }, [data, settings, hydrated]);
 
+  // Write-through to Firestore (debounced) once the cloud is ready.
+  useEffect(() => {
+    if (!hydrated || cloud !== "ready" || !cloudRef.current) return;
+    const payload = JSON.stringify({ data, settings });
+    if (payload === lastSavedRef.current) return;
+    const timer = window.setTimeout(() => {
+      const fb = cloudRef.current;
+      if (!fb) return;
+      lastSavedRef.current = payload;
+      void saveBooksToFirestore(fb.db, data, settings).catch((error) => {
+        console.error("GTI portal: failed to save books to Firestore.", error);
+        lastSavedRef.current = "";
+      });
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [data, settings, hydrated, cloud]);
+
   const api = useMemo<PortalContextValue>(() => {
     return {
       data,
       settings,
+      cloud,
       updateSettings(patch) {
         setSettings((current) => ({ ...current, ...patch }));
       },
@@ -883,7 +968,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setData((current) => ({ ...current, incentives: current.incentives.filter((item) => item.id !== id) }));
       },
     };
-  }, [data, settings]);
+  }, [data, settings, cloud]);
 
   return <PortalContext.Provider value={api}>{children}</PortalContext.Provider>;
 }
