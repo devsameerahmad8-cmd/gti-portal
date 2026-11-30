@@ -12,17 +12,15 @@ import {
   formatMonth,
   formatSar,
   greetingForHour,
-  karachiHour,
-  karachiTodayIso,
+  monthEnd,
+  monthKey,
+  monthStart,
+  riyadhHour,
+  riyadhTodayIso,
 } from "@/lib/format";
 import { clientName } from "@/lib/lookups";
-import { dashboardMetrics } from "@/lib/metrics";
-import { SAMPLE_MONTH_END, SAMPLE_MONTH_START } from "@/lib/seed";
+import { availableMonths, dashboardMetrics } from "@/lib/metrics";
 import { usePortal } from "@/lib/store";
-
-const month = `from=${SAMPLE_MONTH_START}&to=${SAMPLE_MONTH_END}`;
-const reportingMonth = formatMonth(SAMPLE_MONTH_START);
-const reportingPeriod = `${formatDate(SAMPLE_MONTH_START)} - ${formatDate(SAMPLE_MONTH_END)}`;
 
 const attentionCards: {
   key: "waitingCertificates" | "quotesWaiting" | "workToInvoice" | "recordsToFix" | "newOrders";
@@ -33,40 +31,45 @@ const attentionCards: {
   {
     key: "waitingCertificates",
     label: "Certificates to review",
-    href: `/certificates?status=Waiting&${month}`,
+    href: "/certificates?status=Waiting",
     icon: "seal",
   },
   {
     key: "quotesWaiting",
     label: "Quotes awaiting response",
-    href: `/quotes?status=Sent&${month}`,
+    href: "/quotes?status=Sent",
     icon: "file",
   },
   {
     key: "workToInvoice",
     label: "Work to invoice",
-    href: `/orders?status=To%20invoice&${month}`,
+    href: "/orders?status=To%20invoice",
     icon: "invoice",
   },
   {
     key: "recordsToFix",
     label: "Records to correct",
-    href: `/orders?status=Needs%20a%20fix&${month}`,
+    href: "/orders?status=Needs%20a%20fix",
     icon: "wrench",
   },
   {
     key: "newOrders",
     label: "New orders",
-    href: `/orders?status=New&${month}`,
+    href: "/orders?status=New",
     icon: "clipboard",
   },
 ];
 
 export function DashboardView() {
   const { data } = usePortal();
-  const metrics = dashboardMetrics(data);
-  const [greeting] = useState(() => greetingForHour(karachiHour()));
-  const [todayIso] = useState(() => karachiTodayIso());
+  const [period, setPeriod] = useState(() => monthKey(riyadhTodayIso()));
+  const periods = availableMonths(data);
+  const month = `from=${monthStart(period)}&to=${monthEnd(period)}`;
+  const reportingMonth = formatMonth(monthStart(period));
+  const reportingPeriod = `${formatDate(monthStart(period))} - ${formatDate(monthEnd(period))}`;
+  const metrics = dashboardMetrics(data, period);
+  const [greeting] = useState(() => greetingForHour(riyadhHour()));
+  const [todayIso] = useState(() => riyadhTodayIso());
   const [ask, setAsk] = useState("");
   const [askQuestion, setAskQuestion] = useState("");
   const [askNote, setAskNote] = useState("");
@@ -153,9 +156,21 @@ export function DashboardView() {
             </p>
           </div>
           <div className="rounded-xl border border-line bg-card px-4 py-3 shadow-sm">
-            <p className="text-xs font-medium text-muted">Reporting period</p>
-            <p className="mt-1 text-sm font-medium text-ink">{reportingMonth}</p>
-            <p className="mt-1 text-xs tabular-nums text-muted">{reportingPeriod}</p>
+            <label className="grid gap-1 text-xs font-medium text-muted">
+              Reporting period
+              <select
+                value={period}
+                onChange={(event) => setPeriod(event.target.value)}
+                className="h-9 rounded-lg border border-line bg-white px-2 text-sm font-medium text-ink"
+              >
+                {periods.map((key) => (
+                  <option key={key} value={key}>
+                    {formatMonth(monthStart(key))}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="mt-1 text-xs tabular-nums text-muted">{reportingPeriod} · Riyadh time</p>
           </div>
         </div>
 
@@ -242,7 +257,7 @@ export function DashboardView() {
           {attentionCards.map((card) => (
             <Link
               key={card.key}
-              href={card.href}
+              href={`${card.href}&${month}`}
               className="rounded-2xl border border-line bg-card p-4 shadow-sm transition-colors hover:border-navy/25 hover:bg-[#fbfcfd] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy"
             >
               <span className="flex items-center gap-2 text-sm leading-5 text-muted">

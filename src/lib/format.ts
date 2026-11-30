@@ -62,19 +62,54 @@ export function formatSar(amount: number) {
   return `SAR ${formatted}`;
 }
 
-export function karachiTodayIso(now = new Date()) {
+export const RIYADH_TIME_ZONE = "Asia/Riyadh";
+export const VAT_RATE = 0.15;
+
+export function vatSar(netSar: number) {
+  return Math.round(netSar * VAT_RATE);
+}
+
+export function lineItemsNet(items: { quantity: number; unitPriceSar: number }[]) {
+  return items.reduce((sum, item) => sum + item.quantity * item.unitPriceSar, 0);
+}
+
+export function monthKey(iso: string) {
+  return iso.slice(0, 7);
+}
+
+export function monthStart(key: string) {
+  return `${key}-01`;
+}
+
+export function monthEnd(key: string) {
+  const [year, month] = key.split("-").map(Number);
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return `${key}-${String(last).padStart(2, "0")}`;
+}
+
+/** Whole days from `from` to `to` (negative when `to` is earlier). */
+export function daysBetween(from: string, to: string) {
+  if (!from || !to) return 0;
+  const a = parseIso(from);
+  const b = parseIso(to);
+  const start = Date.UTC(a.year, a.month - 1, a.day);
+  const end = Date.UTC(b.year, b.month - 1, b.day);
+  return Math.round((end - start) / 86_400_000);
+}
+
+export function riyadhTodayIso(now = new Date()) {
   return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Karachi",
+    timeZone: RIYADH_TIME_ZONE,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
   }).format(now);
 }
 
-export function karachiHour(now = new Date()) {
+export function riyadhHour(now = new Date()) {
   return Number(
     new Intl.DateTimeFormat("en-GB", {
-      timeZone: "Asia/Karachi",
+      timeZone: RIYADH_TIME_ZONE,
       hour: "numeric",
       hourCycle: "h23",
     }).format(now),

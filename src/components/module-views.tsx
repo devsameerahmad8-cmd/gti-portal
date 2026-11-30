@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { FormEvent, useMemo, useState } from "react";
 import {
   Breadcrumb,
@@ -18,14 +19,15 @@ import { PageHeader, PrimaryLink } from "@/components/page-header";
 import { answerPortalQuestion } from "@/lib/ask";
 import {
   addDays,
+  daysBetween,
   formatDate,
   formatLong,
   formatMonth,
   formatSar,
   includesQuery,
-  karachiTodayIso,
+  riyadhTodayIso,
 } from "@/lib/format";
-import { amountOwed, clientName, deskLabel, orderById, ordersWithoutInvoice } from "@/lib/lookups";
+import { amountOwed, clientName, personLabel, orderById, ordersWithoutInvoice } from "@/lib/lookups";
 import { revenueSeries } from "@/lib/metrics";
 import { SERVICE_TYPES } from "@/lib/types";
 import { usePortal } from "@/lib/store";
@@ -87,47 +89,85 @@ export function AskPortalView() {
 
 export function CertificatesFieldReportsView() {
   const { data } = usePortal();
-  const rows = data.certificates.map((certificate) => {
-    const order = orderById(data, certificate.orderId);
-    return { certificate, order };
-  });
+  const rows = [...data.inspectionRecords].sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
   return (
-    <SampleTablePage
-      title="Field reports"
-      description="Sample inspection subjects tied to field jobs. Drawn from the certificate register."
-      rows={rows}
-      rowKey={(row) => row.certificate.id}
-      href={(row) => `/certificates/${row.certificate.id}`}
-      searchKeys={(row) => [
-        row.certificate.number,
-        row.certificate.title,
-        row.certificate.method,
-        clientName(data, row.certificate.clientId),
-        row.order?.number ?? "",
-      ]}
-      columns={[
-        { key: "cert", header: "Certificate", cell: (row) => row.certificate.number },
-        { key: "job", header: "Job", cell: (row) => row.order?.number ?? "—" },
-        { key: "subject", header: "Subject", cell: (row) => row.certificate.title },
-        { key: "method", header: "Method", cell: (row) => row.certificate.method },
-        { key: "opened", header: "Opened", cell: (row) => formatDate(row.certificate.openedOn) },
-      ]}
-    />
+    <div className="mx-auto grid max-w-[1440px] gap-5">
+      <PageHeader
+        title="Field reports"
+        description="What the inspector actually found on site — results, readings, measurements, photos and signature. Recorded in this browser's sample store."
+        action={<PrimaryLink href="/orders/record-inspection">Record inspection</PrimaryLink>}
+      />
+      {rows.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-line bg-card px-6 py-14 text-center shadow-sm">
+          <p className="text-sm font-medium text-navy">No field reports yet</p>
+          <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-muted">
+            Record an inspection against a job and its readings, measurements, photos and signature will appear here and feed certificate creation.
+          </p>
+        </div>
+      ) : (
+        <div className="overflow-hidden rounded-2xl border border-line bg-card shadow-sm">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] text-left text-sm">
+              <thead className="bg-[#f7f9fb] text-xs text-muted">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Job</th>
+                  <th className="px-4 py-3 font-medium">Date</th>
+                  <th className="px-4 py-3 font-medium">Result</th>
+                  <th className="px-4 py-3 font-medium">Readings</th>
+                  <th className="px-4 py-3 font-medium">Measurements</th>
+                  <th className="px-4 py-3 font-medium">Photos</th>
+                  <th className="px-4 py-3 font-medium">Signed by</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((record) => {
+                  const order = orderById(data, record.orderId);
+                  return (
+                    <tr key={record.id} className="border-t border-line align-top">
+                      <td className="px-4 py-3">
+                        {order ? (
+                          <Link href={`/orders/${order.id}`} className="font-medium text-navy hover:underline">
+                            {order.number}
+                          </Link>
+                        ) : (
+                          "—"
+                        )}
+                        <span className="mt-0.5 block text-xs text-muted">{order?.title ?? ""}</span>
+                      </td>
+                      <td className="px-4 py-3 tabular-nums">{formatDate(record.date)}</td>
+                      <td className="px-4 py-3">
+                        <StatusBadge value={record.result} />
+                      </td>
+                      <td className="px-4 py-3">{record.readings || "—"}</td>
+                      <td className="px-4 py-3">{record.measurements || "—"}</td>
+                      <td className="px-4 py-3 tabular-nums">
+                        {record.photos.length ? `${record.photos.length} (${record.photos.join(", ")})` : "None"}
+                      </td>
+                      <td className="px-4 py-3">{record.signature || "Not signed"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
 const CERTIFICATE_TYPES = [
-  { id: "visual-rack", category: "Inspection", title: "Visual inspection certificate", method: "Visual inspection", used: 4 },
-  { id: "structural", category: "Inspection", title: "Structural inspection certificate", method: "Structural visual inspection", used: 2 },
-  { id: "hardness", category: "Testing", title: "Hardness test certificate", method: "Hardness test", used: 1 },
-  { id: "load-test", category: "Testing", title: "Load test certificate", method: "Load test", used: 2 },
-  { id: "leak", category: "Testing", title: "Leak test certificate", method: "Valve leak test", used: 1 },
-  { id: "ut", category: "NDT", title: "Ultrasonic examination certificate", method: "Ultrasonic scan", used: 1 },
-  { id: "mt", category: "NDT", title: "Magnetic particle certificate", method: "Magnetic particle examination", used: 2 },
-  { id: "gauge", category: "Calibration", title: "Process gauge certificate", method: "Comparison against a reference gauge", used: 3 },
-  { id: "load-cell", category: "Calibration", title: "Load cell certificate", method: "Load cell calibration", used: 2 },
-  { id: "hoist", category: "Lifting Equipment", title: "Lifting gear certificate", method: "Visual examination of lifting gear", used: 3 },
-  { id: "receiver", category: "Pressure Equipment", title: "Pressure equipment certificate", method: "Visual inspection", used: 2 },
+  { id: "visual-rack", category: "Inspection", title: "Visual inspection certificate", method: "Visual inspection", },
+  { id: "structural", category: "Inspection", title: "Structural inspection certificate", method: "Structural visual inspection", },
+  { id: "hardness", category: "Testing", title: "Hardness test certificate", method: "Hardness test", },
+  { id: "load-test", category: "Testing", title: "Load test certificate", method: "Load test", },
+  { id: "leak", category: "Testing", title: "Leak test certificate", method: "Valve leak test", },
+  { id: "ut", category: "NDT", title: "Ultrasonic examination certificate", method: "Ultrasonic scan", },
+  { id: "mt", category: "NDT", title: "Magnetic particle certificate", method: "Magnetic particle examination", },
+  { id: "gauge", category: "Calibration", title: "Process gauge certificate", method: "Comparison against a reference gauge", },
+  { id: "load-cell", category: "Calibration", title: "Load cell certificate", method: "Load cell calibration", },
+  { id: "hoist", category: "Lifting Equipment", title: "Lifting gear certificate", method: "Visual examination of lifting gear", },
+  { id: "receiver", category: "Pressure Equipment", title: "Pressure equipment certificate", method: "Visual inspection", },
 ] as const;
 
 export function CertificatesCreateView() {
@@ -147,7 +187,8 @@ export function CertificatesCreateView() {
     label: service,
     count: CERTIFICATE_TYPES.filter((type) => type.category === service).length,
   }));
-  const mostUsed = [...CERTIFICATE_TYPES].sort((a, b) => b.used - a.used).slice(0, 4);
+  const usedCount = (method: string) => data.certificates.filter((certificate) => certificate.method === method).length;
+  const mostUsed = [...CERTIFICATE_TYPES].sort((a, b) => usedCount(b.method) - usedCount(a.method)).slice(0, 4);
   const candidates = data.orders.filter((order) => {
     const type = CERTIFICATE_TYPES.find((item) => item.id === selectedType);
     if (!type) return false;
@@ -230,7 +271,7 @@ export function CertificatesCreateView() {
                 >
                   <p className="text-sm font-medium text-navy">{type.title}</p>
                   <p className="mt-2 text-xs text-muted">{type.category}</p>
-                  <p className="mt-3 text-xs tabular-nums text-muted">Used {type.used} times in sample books</p>
+                  <p className="mt-3 text-xs tabular-nums text-muted">Used {usedCount(type.method)} times in sample books</p>
                 </button>
               ))}
             </div>
@@ -275,10 +316,11 @@ export function CertificatesCreateView() {
                   setNote("Choose a sample job that matches this certificate type");
                   return;
                 }
-                const created = raiseCertificate(orderId);
+                const type = CERTIFICATE_TYPES.find((item) => item.id === selectedType);
+                const created = raiseCertificate(orderId, type?.method);
                 setNote(
                   created
-                    ? `Sample certificate prepared. Open review to continue.`
+                    ? `Sample certificate prepared with method “${type?.method ?? ""}”. Open review to continue.`
                     : "That sample job already has a certificate, or it cannot raise one yet.",
                 );
               }}
@@ -312,57 +354,221 @@ export function CertificatesCreateView() {
 }
 
 export function CertificatesReviewView() {
-  const { data } = usePortal();
+  const { data, approveCertificate, rejectCertificate } = usePortal();
   const rows = data.certificates.filter((certificate) => certificate.status === "Waiting");
+  const [rejectingId, setRejectingId] = useState("");
+  const [rejectNote, setRejectNote] = useState("");
+  const [note, setNote] = useState("");
   return (
-    <SampleTablePage
-      title="Certificate review"
-      description="Sample certificates waiting for review before approval or issue."
-      rows={rows}
-      rowKey={(row) => row.id}
-      href={(row) => `/certificates/${row.id}`}
-      searchKeys={(row) => [row.number, row.title, clientName(data, row.clientId)]}
-      emptyTitle="No certificates waiting"
-      emptyBody="There are no Waiting sample certificates in the current books."
-      columns={[
-        { key: "number", header: "Certificate", cell: (row) => row.number },
-        { key: "client", header: "Client", cell: (row) => clientName(data, row.clientId) },
-        { key: "title", header: "Subject", cell: (row) => row.title },
-        { key: "opened", header: "Opened", cell: (row) => formatDate(row.openedOn) },
-        { key: "status", header: "Status", cell: (row) => <StatusBadge value={row.status} /> },
-      ]}
-    />
+    <div className="mx-auto grid max-w-[1440px] gap-5">
+      <PageHeader title="Certificate review" description="Sample certificates waiting for review. Approve or reject each one here — a rejected certificate goes back to the inspector." />
+      {note ? <p className="text-sm text-navy">{note}</p> : null}
+      {rows.length === 0 ? (
+        <p className="rounded-2xl border border-dashed border-line bg-card px-6 py-14 text-center text-sm text-muted">
+          No certificates waiting — there are no Waiting sample certificates in the current books.
+        </p>
+      ) : (
+        <div className="overflow-hidden rounded-2xl border border-line bg-card shadow-sm">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] text-left text-sm">
+              <thead className="bg-[#f7f9fb] text-xs text-muted">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Certificate</th>
+                  <th className="px-4 py-3 font-medium">Client</th>
+                  <th className="px-4 py-3 font-medium">Subject</th>
+                  <th className="px-4 py-3 font-medium">Result</th>
+                  <th className="px-4 py-3 font-medium">Opened</th>
+                  <th className="px-4 py-3 font-medium">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.id} className="border-t border-line align-top">
+                    <td className="px-4 py-3">
+                      <Link href={`/certificates/${row.id}`} className="font-medium text-navy hover:underline">
+                        {row.number}
+                      </Link>
+                    </td>
+                    <td className="px-4 py-3">{clientName(data, row.clientId)}</td>
+                    <td className="px-4 py-3">{row.title}</td>
+                    <td className="px-4 py-3">{row.result}</td>
+                    <td className="px-4 py-3 tabular-nums">{formatDate(row.openedOn)}</td>
+                    <td className="px-4 py-3">
+                      {rejectingId === row.id ? (
+                        <span className="grid gap-2">
+                          <input
+                            value={rejectNote}
+                            onChange={(event) => setRejectNote(event.target.value)}
+                            placeholder="Reason for rejection"
+                            className="h-9 w-56 rounded-lg border border-line px-2 text-sm"
+                          />
+                          <span className="flex gap-2">
+                            <button
+                              type="button"
+                              className="rounded-lg bg-rose-800 px-3 py-1.5 text-sm text-white"
+                              onClick={() => {
+                                rejectCertificate(row.id, rejectNote.trim() || "Returned by manager review.");
+                                setNote(`${row.number} rejected and returned to the inspector.`);
+                                setRejectingId("");
+                                setRejectNote("");
+                              }}
+                            >
+                              Confirm reject
+                            </button>
+                            <button
+                              type="button"
+                              className="rounded-lg border border-line px-3 py-1.5 text-sm"
+                              onClick={() => setRejectingId("")}
+                            >
+                              Cancel
+                            </button>
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            className="rounded-lg bg-navy px-3 py-1.5 text-sm text-white"
+                            disabled={row.result === "Pending"}
+                            title={row.result === "Pending" ? "Set a result on the certificate first" : undefined}
+                            onClick={() => {
+                              approveCertificate(row.id);
+                              setNote(`${row.number} approved.`);
+                            }}
+                          >
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            className="rounded-lg border border-line px-3 py-1.5 text-sm text-rose-800"
+                            onClick={() => setRejectingId(row.id)}
+                          >
+                            Reject
+                          </button>
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+      <p className="text-xs text-muted">Approval needs a result first — open the certificate to set Satisfactory or Unsatisfactory.</p>
+    </div>
   );
 }
 
 export function CertificatesStickerStockView() {
-  const { data } = usePortal();
-  const rows = data.certificates
-    .filter((certificate) => certificate.status === "Issued" || certificate.status === "Approved")
-    .map((certificate) => ({
-      id: certificate.id,
-      number: certificate.number,
-      title: certificate.title,
-      status: certificate.status,
-      code: certificate.verificationCode,
-      pack: certificate.status === "Issued" ? "Card printed (sample)" : "Sticker reserved (sample)",
-    }));
+  const { data, updateStickerStock, addStickerStock } = usePortal();
+  const [quantities, setQuantities] = useState<Record<string, string>>({});
+  const [item, setItem] = useState("");
+  const [unit, setUnit] = useState("cards");
+  const [quantity, setQuantity] = useState("50");
+  const [reorderPoint, setReorderPoint] = useState("20");
+  const [note, setNote] = useState("");
+  const low = data.stickerStock.filter((row) => row.quantity <= row.reorderPoint);
   return (
-    <SampleTablePage
-      title="Sticker stock"
-      description="Sample pack status for approved and issued certificates. Not a live warehouse count."
-      rows={rows}
-      rowKey={(row) => row.id}
-      href={(row) => `/certificates/${row.id}`}
-      searchKeys={(row) => [row.number, row.title, row.code, row.pack]}
-      columns={[
-        { key: "number", header: "Certificate", cell: (row) => row.number },
-        { key: "title", header: "Subject", cell: (row) => row.title },
-        { key: "pack", header: "Pack", cell: (row) => row.pack },
-        { key: "code", header: "Verification code", cell: (row) => row.code },
-        { key: "status", header: "Status", cell: (row) => <StatusBadge value={row.status} /> },
-      ]}
-    />
+    <div className="mx-auto grid max-w-[1440px] gap-5">
+      <PageHeader title="Sticker stock" description="Certificate cards, stickers and labels held in the sample store, with reorder points." />
+      {low.length > 0 ? (
+        <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-950">
+          Low stock: {low.map((row) => `${row.item} (${row.quantity} left, reorder at ${row.reorderPoint})`).join(", ")}.
+        </p>
+      ) : null}
+      {note ? <p className="text-sm text-navy">{note}</p> : null}
+      <div className="overflow-hidden rounded-2xl border border-line bg-card shadow-sm">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px] text-left text-sm">
+            <thead className="bg-[#f7f9fb] text-xs text-muted">
+              <tr>
+                <th className="px-4 py-3 font-medium">Item</th>
+                <th className="px-4 py-3 font-medium">On hand</th>
+                <th className="px-4 py-3 font-medium">Reorder point</th>
+                <th className="px-4 py-3 font-medium">Status</th>
+                <th className="px-4 py-3 font-medium">Adjust</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.stickerStock.map((row) => (
+                <tr key={row.id} className="border-t border-line">
+                  <td className="px-4 py-3 font-medium text-navy">{row.item}</td>
+                  <td className="px-4 py-3 tabular-nums">{row.quantity} {row.unit}</td>
+                  <td className="px-4 py-3 tabular-nums">{row.reorderPoint}</td>
+                  <td className="px-4 py-3">
+                    {row.quantity <= row.reorderPoint ? (
+                      <StatusBadge value="Reorder" />
+                    ) : (
+                      <span className="text-sm text-muted">In stock</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        min="0"
+                        value={quantities[row.id] ?? String(row.quantity)}
+                        onChange={(event) => setQuantities((current) => ({ ...current, [row.id]: event.target.value }))}
+                        className="h-9 w-24 rounded-lg border border-line px-2 text-sm"
+                      />
+                      <button
+                        type="button"
+                        className="rounded-lg border border-line px-3 py-1.5 text-sm text-navy"
+                        onClick={() => {
+                          updateStickerStock(row.id, Number(quantities[row.id] ?? row.quantity) || 0);
+                          setNote(`${row.item} stock updated.`);
+                        }}
+                      >
+                        Save
+                      </button>
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <form
+        className="grid gap-4 rounded-2xl border border-line bg-card p-5 shadow-sm sm:grid-cols-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!item.trim()) {
+            setNote("Add an item name");
+            return;
+          }
+          addStickerStock({
+            item: item.trim(),
+            unit: unit.trim() || "units",
+            quantity: Number(quantity) || 0,
+            reorderPoint: Number(reorderPoint) || 0,
+          });
+          setItem("");
+          setNote("Stock item added.");
+        }}
+      >
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          New item
+          <input value={item} onChange={(event) => setItem(event.target.value)} className={field} placeholder="Example: Seal stickers" />
+        </label>
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          Unit
+          <input value={unit} onChange={(event) => setUnit(event.target.value)} className={field} />
+        </label>
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          Quantity
+          <input type="number" min="0" value={quantity} onChange={(event) => setQuantity(event.target.value)} className={field} />
+        </label>
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          Reorder point
+          <input type="number" min="0" value={reorderPoint} onChange={(event) => setReorderPoint(event.target.value)} className={field} />
+        </label>
+        <button type="submit" className="h-10 w-fit rounded-lg bg-navy px-4 text-sm font-medium text-white sm:col-span-4">
+          Add stock item
+        </button>
+      </form>
+    </div>
   );
 }
 
@@ -466,6 +672,7 @@ export function OrdersBoardView() {
                 if (!order || order.status === status) return;
                 updateOrder(order.id, {
                   clientId: order.clientId,
+                  quoteId: order.quoteId,
                   serviceType: order.serviceType,
                   title: order.title,
                   site: order.site,
@@ -537,7 +744,7 @@ export function OrdersBookingsView() {
         { key: "client", header: "Client", cell: (row) => clientName(data, row.clientId) },
         { key: "site", header: "Site", cell: (row) => row.site },
         { key: "date", header: "Date", cell: (row) => formatDate(row.date) },
-        { key: "desk", header: "Desk", cell: (row) => deskLabel(data, row.inspectorId) },
+        { key: "desk", header: "Desk", cell: (row) => personLabel(data, row.inspectorId) },
         { key: "status", header: "Status", cell: (row) => <StatusBadge value={row.status} /> },
       ]}
     />
@@ -581,10 +788,11 @@ export function OrdersOfflineView() {
           }
           const id = addOrder({
             clientId,
+            quoteId: "",
             serviceType,
             title: services.trim(),
             site: site.trim() || "Sample site (offline)",
-            date: karachiTodayIso(),
+            date: riyadhTodayIso(),
             status: "New",
             inspectorId: data.desks.find((desk) => desk.discipline === serviceType)?.id ?? data.desks[0]?.id ?? "",
             recordIssue: "",
@@ -669,23 +877,217 @@ export function OrdersOfflineView() {
 }
 
 export function OrdersRecordInspectionView() {
-  const { data } = usePortal();
-  const rows = data.orders.filter((order) => order.status === "In progress" || order.status === "Completed");
+  const { data, addInspectionRecord, deleteInspectionRecord, raiseCertificate } = usePortal();
+  const jobs = data.orders.filter((order) => order.status === "In progress" || order.status === "Completed");
+  const [orderId, setOrderId] = useState(jobs[0]?.id ?? "");
+  const [result, setResult] = useState<"Pending" | "Satisfactory" | "Unsatisfactory">("Satisfactory");
+  const [readings, setReadings] = useState("");
+  const [measurements, setMeasurements] = useState("");
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [signature, setSignature] = useState("");
+  const [notes, setNotes] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState("");
+  const [raisedId, setRaisedId] = useState("");
+  const records = [...data.inspectionRecords].sort((a, b) => b.date.localeCompare(a.date));
+  const selected = data.orders.find((order) => order.id === orderId);
+  const hasCertificate = selected ? data.certificates.some((certificate) => certificate.orderId === selected.id) : false;
+
   return (
-    <SampleTablePage
-      title="Record inspection"
-      description="Sample jobs where field work is open or complete and a record may need entry."
-      rows={rows}
-      rowKey={(row) => row.id}
-      href={(row) => `/orders/${row.id}`}
-      searchKeys={(row) => [row.number, row.title, row.recordIssue, clientName(data, row.clientId)]}
-      columns={[
-        { key: "number", header: "Job", cell: (row) => row.number },
-        { key: "service", header: "Service", cell: (row) => row.serviceType },
-        { key: "issue", header: "Record note", cell: (row) => row.recordIssue || "No issue flagged" },
-        { key: "status", header: "Status", cell: (row) => <StatusBadge value={row.status} /> },
-      ]}
-    />
+    <div className="mx-auto grid max-w-[1440px] gap-5">
+      <PageHeader
+        title="Record inspection"
+        description="Record what the inspector found on site. Readings, measurements, photos and a signature feed the certificate for the job."
+      />
+      <SampleNotice>
+        Photos are stored by file name only in this browser sample store — no files are uploaded anywhere.
+      </SampleNotice>
+      <form
+        className="grid gap-4 rounded-2xl border border-line bg-card p-5 shadow-sm"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const order = data.orders.find((item) => item.id === orderId);
+          if (!order) {
+            setError("Choose a sample job");
+            return;
+          }
+          if (!readings.trim() && !measurements.trim()) {
+            setError("Add at least one reading or measurement");
+            return;
+          }
+          addInspectionRecord({
+            orderId: order.id,
+            clientId: order.clientId,
+            deskId: order.inspectorId,
+            date: riyadhTodayIso(),
+            result,
+            readings: readings.trim(),
+            measurements: measurements.trim(),
+            photos,
+            signature: signature.trim(),
+            notes: notes.trim(),
+          });
+          setReadings("");
+          setMeasurements("");
+          setPhotos([]);
+          setSignature("");
+          setNotes("");
+          setError("");
+          setRaisedId("");
+          setConfirm(`Inspection recorded for ${order.number} · result ${result}.`);
+        }}
+      >
+        <h2 className="text-sm font-medium text-navy">New inspection record</h2>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="grid gap-1 text-sm font-medium text-ink">
+            Job (in progress or completed)
+            <select value={orderId} onChange={(event) => setOrderId(event.target.value)} className={field}>
+              {jobs.map((order) => (
+                <option key={order.id} value={order.id}>
+                  {order.number} · {order.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-1 text-sm font-medium text-ink">
+            Result
+            <select
+              value={result}
+              onChange={(event) => setResult(event.target.value as "Pending" | "Satisfactory" | "Unsatisfactory")}
+              className={field}
+            >
+              <option value="Pending">Pending</option>
+              <option value="Satisfactory">Satisfactory</option>
+              <option value="Unsatisfactory">Unsatisfactory</option>
+            </select>
+          </label>
+        </div>
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          Readings
+          <textarea
+            value={readings}
+            onChange={(event) => setReadings(event.target.value)}
+            rows={2}
+            className="rounded-lg border border-line px-3 py-2 text-sm"
+            placeholder="Example: Load 5,000 kg held 10 min, no deformation"
+          />
+        </label>
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          Measurements
+          <textarea
+            value={measurements}
+            onChange={(event) => setMeasurements(event.target.value)}
+            rows={2}
+            className="rounded-lg border border-line px-3 py-2 text-sm"
+            placeholder="Example: Hook throat 42 mm, chain link 11.8 mm"
+          />
+        </label>
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          Photos (file names only — nothing is uploaded)
+          <input
+            type="file"
+            multiple
+            accept="image/*"
+            className={field}
+            onChange={(event) =>
+              setPhotos(Array.from(event.target.files ?? []).map((file) => file.name))
+            }
+          />
+        </label>
+        {photos.length > 0 ? <p className="text-xs text-muted">Attached: {photos.join(", ")}</p> : null}
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          Inspector signature (type name)
+          <input value={signature} onChange={(event) => setSignature(event.target.value)} className={field} placeholder="Type your name to sign" />
+        </label>
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          Notes
+          <input value={notes} onChange={(event) => setNotes(event.target.value)} className={field} />
+        </label>
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="submit" className="h-10 w-fit rounded-lg bg-navy px-4 text-sm font-medium text-white">
+            Save inspection record
+          </button>
+          {selected && !hasCertificate ? (
+            <button
+              type="button"
+              className="h-10 rounded-lg border border-line bg-card px-4 text-sm font-medium text-navy"
+              onClick={() => {
+                const id = raiseCertificate(selected.id);
+                if (id) setRaisedId(id);
+              }}
+            >
+              Raise certificate from this job
+            </button>
+          ) : null}
+        </div>
+        {error ? <p className="text-sm text-muted">{error}</p> : null}
+        {confirm ? <p className="text-sm text-navy">{confirm}</p> : null}
+        {raisedId ? (
+          <p className="text-sm text-navy">
+            Certificate raised from the recorded result.{" "}
+            <Link href={`/certificates/${raisedId}`} className="font-medium hover:underline">
+              Open certificate
+            </Link>
+          </p>
+        ) : null}
+      </form>
+      <div className="overflow-hidden rounded-2xl border border-line bg-card shadow-sm">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[720px] text-left text-sm">
+            <thead className="bg-[#f7f9fb] text-xs text-muted">
+              <tr>
+                <th className="px-4 py-3 font-medium">Job</th>
+                <th className="px-4 py-3 font-medium">Date</th>
+                <th className="px-4 py-3 font-medium">Result</th>
+                <th className="px-4 py-3 font-medium">Readings</th>
+                <th className="px-4 py-3 font-medium">Signed by</th>
+                <th className="px-4 py-3 font-medium">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {records.map((record) => {
+                const order = orderById(data, record.orderId);
+                return (
+                  <tr key={record.id} className="border-t border-line align-top">
+                    <td className="px-4 py-3">
+                      {order ? (
+                        <Link href={`/orders/${order.id}`} className="font-medium text-navy hover:underline">
+                          {order.number}
+                        </Link>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td className="px-4 py-3 tabular-nums">{formatDate(record.date)}</td>
+                    <td className="px-4 py-3">
+                      <StatusBadge value={record.result} />
+                    </td>
+                    <td className="px-4 py-3">{record.readings || "—"}</td>
+                    <td className="px-4 py-3">{record.signature || "Not signed"}</td>
+                    <td className="px-4 py-3">
+                      <button
+                        type="button"
+                        className="rounded-lg border border-line px-3 py-1.5 text-sm text-rose-800"
+                        onClick={() => deleteInspectionRecord(record.id)}
+                      >
+                        Delete
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+              {records.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-8 text-center text-sm text-muted">
+                    No inspection records yet.
+                  </td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -724,11 +1126,24 @@ function startOfWeekMonday(iso: string) {
 
 export function OrdersCalendarView() {
   const { data } = usePortal();
-  const today = karachiTodayIso();
+  const today = riyadhTodayIso();
   const [weekStart, setWeekStart] = useState(() => startOfWeekMonday(today));
   const days = Array.from({ length: 7 }, (_, index) => addDays(weekStart, index));
   const weekLabel = `${formatDate(days[0])} – ${formatDate(days[6])}`;
   const currentWeek = startOfWeekMonday(today);
+  const weekJobs = data.orders.filter((order) => order.date >= days[0] && order.date <= days[6]);
+  const nearestWeekWithJobs = (() => {
+    const dates = data.orders.map((order) => order.date).sort();
+    if (dates.length === 0) return null;
+    const before = [...dates].reverse().find((date) => date < days[0]);
+    const after = dates.find((date) => date > days[6]);
+    const candidates = [before, after].filter((date): date is string => Boolean(date));
+    if (candidates.length === 0) return null;
+    const nearest = candidates.sort(
+      (a, b) => Math.abs(new Date(a).getTime() - new Date(days[0]).getTime()) - Math.abs(new Date(b).getTime() - new Date(days[0]).getTime()),
+    )[0];
+    return startOfWeekMonday(nearest);
+  })();
 
   return (
     <div className="mx-auto grid max-w-[1600px] gap-5">
@@ -765,6 +1180,25 @@ export function OrdersCalendarView() {
         Week of <span className="font-medium text-ink">{weekLabel}</span>
         {weekStart === currentWeek ? " · current week" : ""}
       </p>
+      {weekJobs.length === 0 ? (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+          No jobs this week.
+          {nearestWeekWithJobs ? (
+            <>
+              {" "}
+              <button
+                type="button"
+                className="font-medium underline"
+                onClick={() => setWeekStart(nearestWeekWithJobs)}
+              >
+                Jump to the nearest week with jobs ({formatDate(nearestWeekWithJobs)} – {formatDate(addDays(nearestWeekWithJobs, 6))})
+              </button>
+            </>
+          ) : (
+            " No jobs are in the sample books at all."
+          )}
+        </p>
+      ) : null}
       <div className="overflow-x-auto rounded-2xl border border-line bg-card shadow-sm">
         <table className="w-full min-w-[960px] border-collapse text-left text-sm">
           <thead className="bg-[#f7f9fb] text-xs text-muted">
@@ -915,7 +1349,7 @@ export function ClientsFeedbackView() {
             clientId,
             rating: Math.min(5, Math.max(1, Number(rating) || 1)),
             comment: comment.trim(),
-            recordedOn: karachiTodayIso(),
+            recordedOn: riyadhTodayIso(),
             status: "New",
           });
           setComment("");
@@ -1123,7 +1557,7 @@ export function QuotesSocialView() {
             title: title.trim(),
             body: body.trim(),
             status: "Draft",
-            createdOn: karachiTodayIso(),
+            createdOn: riyadhTodayIso(),
           });
           setTitle("");
           setBody("");
@@ -1185,7 +1619,7 @@ export function QuotesTimesheetsView() {
   const rows = data.orders.map((order) => ({
     id: order.id,
     number: order.number,
-    desk: deskLabel(data, order.inspectorId),
+    desk: personLabel(data, order.inspectorId),
     date: order.date,
     service: order.serviceType,
     entry: order.status === "Completed" ? "Sample day closed" : "Sample day open",
@@ -1219,11 +1653,11 @@ export function QuotesVisitsView() {
       rows={rows}
       rowKey={(row) => row.id}
       href={(row) => `/orders/${row.id}`}
-      searchKeys={(row) => [row.number, row.site, deskLabel(data, row.inspectorId)]}
+      searchKeys={(row) => [row.number, row.site, personLabel(data, row.inspectorId)]}
       columns={[
         { key: "number", header: "Job", cell: (row) => row.number },
         { key: "site", header: "Site", cell: (row) => row.site },
-        { key: "desk", header: "Desk", cell: (row) => deskLabel(data, row.inspectorId) },
+        { key: "desk", header: "Desk", cell: (row) => personLabel(data, row.inspectorId) },
         { key: "date", header: "Date", cell: (row) => formatDate(row.date) },
         { key: "status", header: "Status", cell: (row) => <StatusBadge value={row.status} /> },
       ]}
@@ -1232,26 +1666,65 @@ export function QuotesVisitsView() {
 }
 
 export function InvoicesToInvoiceView() {
-  const { data } = usePortal();
+  const { data, convertOrderToInvoice } = usePortal();
+  const router = useRouter();
   const rows = ordersWithoutInvoice(data);
+  const [note, setNote] = useState("");
   return (
-    <SampleTablePage
-      title="To invoice"
-      description="Completed sample jobs that are not yet covered by a non-draft invoice."
-      rows={rows}
-      rowKey={(row) => row.id}
-      href={(row) => `/orders/${row.id}`}
-      searchKeys={(row) => [row.number, row.title, clientName(data, row.clientId)]}
-      emptyTitle="Nothing waiting to invoice"
-      emptyBody="Every completed sample job is already tied to an invoice, or none are waiting."
-      action={<PrimaryLink href="/invoices/new">New invoice</PrimaryLink>}
-      columns={[
-        { key: "number", header: "Job", cell: (row) => row.number },
-        { key: "client", header: "Client", cell: (row) => clientName(data, row.clientId) },
-        { key: "service", header: "Service", cell: (row) => row.serviceType },
-        { key: "date", header: "Date", cell: (row) => formatDate(row.date) },
-      ]}
-    />
+    <div className="mx-auto grid max-w-[1440px] gap-5">
+      <PageHeader
+        title="To invoice"
+        description="Completed sample jobs that are not yet covered by a non-draft invoice."
+        action={<PrimaryLink href="/invoices/new">New invoice</PrimaryLink>}
+      />
+      {note ? <p className="text-sm text-navy">{note}</p> : null}
+      {rows.length === 0 ? (
+        <p className="rounded-2xl border border-dashed border-line bg-card px-6 py-14 text-center text-sm text-muted">
+          Nothing waiting to invoice — every completed sample job is already tied to an invoice, or none are waiting.
+        </p>
+      ) : (
+        <div className="overflow-hidden rounded-2xl border border-line bg-card shadow-sm">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[680px] text-left text-sm">
+              <thead className="bg-[#f7f9fb] text-xs text-muted">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Job</th>
+                  <th className="px-4 py-3 font-medium">Client</th>
+                  <th className="px-4 py-3 font-medium">Service</th>
+                  <th className="px-4 py-3 font-medium">Date</th>
+                  <th className="px-4 py-3 font-medium">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.id} className="border-t border-line">
+                    <td className="px-4 py-3">
+                      <Link href={`/orders/${row.id}`} className="font-medium text-navy hover:underline">{row.number}</Link>
+                    </td>
+                    <td className="px-4 py-3">{clientName(data, row.clientId)}</td>
+                    <td className="px-4 py-3">{row.serviceType}</td>
+                    <td className="px-4 py-3 tabular-nums">{formatDate(row.date)}</td>
+                    <td className="px-4 py-3">
+                      <button
+                        type="button"
+                        className="rounded-lg bg-navy px-3 py-1.5 text-sm text-white"
+                        onClick={() => {
+                          const id = convertOrderToInvoice(row.id);
+                          if (id) router.push(`/invoices/${id}`);
+                          else setNote("Could not create an invoice for that job.");
+                        }}
+                      >
+                        Create invoice
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -1403,30 +1876,78 @@ export function PaymentsRemindersView() {
 
 export function PaymentsAgingView() {
   const { data } = usePortal();
-  const rows = data.clients
-    .map((client) => {
-      const open = data.invoices.filter((invoice) => invoice.clientId === client.id && amountOwed(data, invoice.id) > 0);
-      const amount = open.reduce((sum, invoice) => sum + amountOwed(data, invoice.id), 0);
-      const oldest = open.map((invoice) => invoice.dueOn).sort()[0] ?? "";
-      return { id: client.id, name: client.name, amount, oldest, count: open.length };
-    })
-    .filter((row) => row.amount > 0)
-    .sort((a, b) => b.amount - a.amount);
+  const today = riyadhTodayIso();
+  const buckets = [
+    { label: "0–30 days", min: 0, max: 30 },
+    { label: "31–60 days", min: 31, max: 60 },
+    { label: "61–90 days", min: 61, max: 90 },
+    { label: "90+ days", min: 91, max: Number.POSITIVE_INFINITY },
+  ];
+  const openInvoices = data.invoices.filter((invoice) => amountOwed(data, invoice.id) > 0);
+  const rows = openInvoices.map((invoice) => {
+    const age = daysBetween(invoice.dueOn, today);
+    return { invoice, age, owed: amountOwed(data, invoice.id) };
+  });
+  const total = rows.reduce((sum, row) => sum + row.owed, 0);
   return (
-    <SampleTablePage
-      title="Who owes us by age"
-      description="Open sample balances with the oldest due date on each account."
-      rows={rows}
-      rowKey={(row) => row.id}
-      href={(row) => `/clients/${row.id}`}
-      searchKeys={(row) => [row.name]}
-      columns={[
-        { key: "name", header: "Client", cell: (row) => row.name },
-        { key: "amount", header: "Open balance", cell: (row) => formatSar(row.amount) },
-        { key: "oldest", header: "Oldest due", cell: (row) => formatDate(row.oldest) },
-        { key: "count", header: "Open invoices", cell: (row) => String(row.count) },
-      ]}
-    />
+    <div className="mx-auto grid max-w-[1440px] gap-5">
+      <PageHeader title="Who owes us by age" description="Open sample balances grouped by how long they are past the due date (Riyadh today)." />
+      <SampleCards
+        items={buckets.map((bucket) => {
+          const inBucket = rows.filter((row) => row.age >= bucket.min && row.age <= bucket.max);
+          return {
+            label: bucket.label,
+            value: formatSar(inBucket.reduce((sum, row) => sum + row.owed, 0)),
+            hint: `${inBucket.length} open invoices`,
+          };
+        })}
+      />
+      <div className="overflow-hidden rounded-2xl border border-line bg-card shadow-sm">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[720px] text-left text-sm">
+            <thead className="bg-[#f7f9fb] text-xs text-muted">
+              <tr>
+                <th className="px-4 py-3 font-medium">Invoice</th>
+                <th className="px-4 py-3 font-medium">Client</th>
+                <th className="px-4 py-3 font-medium">Due</th>
+                <th className="px-4 py-3 font-medium">Days overdue</th>
+                <th className="px-4 py-3 font-medium">Bucket</th>
+                <th className="px-4 py-3 font-medium">Open balance</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-8 text-center text-muted">No open balances — nothing is owed.</td>
+                </tr>
+              ) : (
+                rows
+                  .sort((a, b) => b.age - a.age)
+                  .map(({ invoice, age, owed }) => {
+                    const bucket = buckets.find((item) => age >= item.min && age <= item.max);
+                    return (
+                      <tr key={invoice.id} className="border-t border-line">
+                        <td className="px-4 py-3">
+                          <Link href={`/invoices/${invoice.id}`} className="font-medium text-navy hover:underline">{invoice.number}</Link>
+                        </td>
+                        <td className="px-4 py-3">{clientName(data, invoice.clientId)}</td>
+                        <td className="px-4 py-3 tabular-nums">{formatDate(invoice.dueOn)}</td>
+                        <td className="px-4 py-3 tabular-nums">{age > 0 ? age : "Not due yet"}</td>
+                        <td className="px-4 py-3">{bucket?.label ?? "—"}</td>
+                        <td className="px-4 py-3 tabular-nums">{formatSar(owed)}</td>
+                      </tr>
+                    );
+                  })
+              )}
+              <tr className="border-t-2 border-line font-medium text-navy">
+                <td colSpan={5} className="px-4 py-3">Total open</td>
+                <td className="px-4 py-3 tabular-nums">{formatSar(total)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -1504,15 +2025,17 @@ export function PaymentsStatementsView() {
 }
 
 export function PaymentsFollowUpsView() {
-  const { data, addFollowUp, markFollowUpSent } = usePortal();
+  const { data, addFollowUp, markFollowUpSent, deleteFollowUp } = usePortal();
   const openInvoices = data.invoices.filter(
     (invoice) => invoice.status === "Pending" || invoice.status === "Overdue",
   );
   const [invoiceId, setInvoiceId] = useState(openInvoices[0]?.id ?? "");
   const [channel, setChannel] = useState<"Email" | "Phone" | "Portal note">("Email");
-  const [nextOn, setNextOn] = useState(karachiTodayIso());
+  const [nextOn, setNextOn] = useState(riyadhTodayIso());
   const [note, setNote] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [lastAddedId, setLastAddedId] = useState("");
+  const sortedFollowUps = [...data.followUps].sort((a, b) => b.nextOn.localeCompare(a.nextOn));
 
   return (
     <div className="mx-auto grid max-w-[1440px] gap-5">
@@ -1526,7 +2049,7 @@ export function PaymentsFollowUpsView() {
             setConfirm("Choose an open sample invoice");
             return;
           }
-          addFollowUp({
+          const id = addFollowUp({
             invoiceId: invoice.id,
             clientId: invoice.clientId,
             nextOn,
@@ -1534,6 +2057,7 @@ export function PaymentsFollowUpsView() {
             status: "Scheduled",
             note: note.trim() || `Sample follow-up for ${invoice.number}`,
           });
+          setLastAddedId(id);
           setNote("");
           setConfirm(`Follow-up scheduled for ${invoice.number}.`);
         }}
@@ -1576,6 +2100,7 @@ export function PaymentsFollowUpsView() {
         </button>
         {confirm ? <p className="text-sm text-muted">{confirm}</p> : null}
       </form>
+      <p className="text-sm text-muted">{sortedFollowUps.length} follow-ups · newest first</p>
       <div className="overflow-hidden rounded-2xl border border-line bg-card shadow-sm">
         <table className="w-full min-w-[720px] text-left text-sm">
           <thead className="bg-[#f7f9fb] text-xs text-muted">
@@ -1589,8 +2114,8 @@ export function PaymentsFollowUpsView() {
             </tr>
           </thead>
           <tbody>
-            {data.followUps.map((row) => (
-              <tr key={row.id} className="border-t border-line">
+            {sortedFollowUps.map((row) => (
+              <tr key={row.id} className={row.id === lastAddedId ? "border-t border-line bg-amber-50" : "border-t border-line"}>
                 <td className="px-4 py-3">{clientName(data, row.clientId)}</td>
                 <td className="px-4 py-3">
                   <Link href={`/invoices/${row.invoiceId}`} className="text-navy hover:underline">
@@ -1599,19 +2124,26 @@ export function PaymentsFollowUpsView() {
                 </td>
                 <td className="px-4 py-3 tabular-nums">{formatDate(row.nextOn)}</td>
                 <td className="px-4 py-3">{row.channel}</td>
-                <td className="px-4 py-3">{row.status}</td>
+                <td className="px-4 py-3">{row.status}{row.id === lastAddedId ? " · just added" : ""}</td>
                 <td className="px-4 py-3">
-                  {row.status === "Scheduled" ? (
+                  <span className="flex flex-wrap gap-2">
+                    {row.status === "Scheduled" ? (
+                      <button
+                        type="button"
+                        className="rounded-lg border border-line px-3 py-1.5 text-sm text-navy"
+                        onClick={() => markFollowUpSent(row.id)}
+                      >
+                        Mark sent
+                      </button>
+                    ) : null}
                     <button
                       type="button"
-                      className="rounded-lg border border-line px-3 py-1.5 text-sm text-navy"
-                      onClick={() => markFollowUpSent(row.id)}
+                      className="rounded-lg border border-line px-3 py-1.5 text-sm text-rose-800"
+                      onClick={() => deleteFollowUp(row.id)}
                     >
-                      Mark sent
+                      Delete
                     </button>
-                  ) : (
-                    <span className="text-xs text-muted">—</span>
-                  )}
+                  </span>
                 </td>
               </tr>
             ))}

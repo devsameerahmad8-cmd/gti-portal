@@ -20,7 +20,7 @@ export const ORDER_STATUSES = [
 
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
-export const CERTIFICATE_STATUSES = ["Waiting", "Approved", "Issued"] as const;
+export const CERTIFICATE_STATUSES = ["Waiting", "Approved", "Issued", "Rejected"] as const;
 export type CertificateStatus = (typeof CERTIFICATE_STATUSES)[number];
 
 export const CERTIFICATE_RESULTS = ["Pending", "Satisfactory", "Unsatisfactory"] as const;
@@ -32,7 +32,7 @@ export type QuoteStatus = (typeof QUOTE_STATUSES)[number];
 export const INVOICE_STATUSES = ["Draft", "Pending", "Paid", "Overdue"] as const;
 export type InvoiceStatus = (typeof INVOICE_STATUSES)[number];
 
-export const PAYMENT_STATUSES = ["Received", "Pending", "Failed"] as const;
+export const PAYMENT_STATUSES = ["Received", "Pending", "Failed", "Void"] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
 export const PAYMENT_METHODS = ["Bank transfer", "Cheque", "Card"] as const;
@@ -55,6 +55,13 @@ export type RegisterCategory = (typeof REGISTER_CATEGORIES)[number];
 export const REGISTER_STATUSES = ["In service", "Due", "Out of service", "Quarantine"] as const;
 export type RegisterStatus = (typeof REGISTER_STATUSES)[number];
 
+export type LineItem = {
+  id: string;
+  description: string;
+  quantity: number;
+  unitPriceSar: number;
+};
+
 export type Client = {
   id: string;
   code: string;
@@ -62,10 +69,23 @@ export type Client = {
   sector: string;
   city: string;
   contactDesk: string;
+  contactPerson: string;
+  address: string;
+  vatNumber: string;
+  crNumber: string;
+  creditLimitSar: number;
+  paymentTermsDays: number;
+  ownerDeskId: string;
   email: string;
   phone: string;
   status: ClientStatus;
   notes: string;
+};
+
+export type DeskQualification = {
+  id: string;
+  name: string;
+  expiresOn: string;
 };
 
 export type Desk = {
@@ -75,12 +95,17 @@ export type Desk = {
   discipline: ServiceType;
   base: string;
   status: DeskStatus;
+  personName: string;
+  phone: string;
+  iqama: string;
+  qualifications: DeskQualification[];
 };
 
 export type Order = {
   id: string;
   number: string;
   clientId: string;
+  quoteId: string;
   serviceType: ServiceType;
   title: string;
   site: string;
@@ -91,14 +116,45 @@ export type Order = {
   notes: string;
 };
 
+export type InspectionRecord = {
+  id: string;
+  orderId: string;
+  clientId: string;
+  deskId: string;
+  date: string;
+  result: CertificateResult;
+  readings: string;
+  measurements: string;
+  photos: string[];
+  signature: string;
+  notes: string;
+};
+
+export type StickerStockItem = {
+  id: string;
+  item: string;
+  unit: string;
+  quantity: number;
+  reorderPoint: number;
+};
+
+export type AttendanceRecord = {
+  id: string;
+  deskId: string;
+  date: string;
+  status: "Present" | "Absent" | "Leave" | "Off duty";
+};
+
 export type Certificate = {
   id: string;
   number: string;
   orderId: string;
+  inspectionId: string;
   clientId: string;
   title: string;
   status: CertificateStatus;
   result: CertificateResult;
+  rejectionNote: string;
   method: string;
   openedOn: string;
   approvedOn: string;
@@ -228,6 +284,9 @@ export type Quote = {
   serviceType: ServiceType;
   title: string;
   amountSar: number;
+  lineItems: LineItem[];
+  vatNumber: string;
+  zatcaUuid: string;
   status: QuoteStatus;
   issuedOn: string;
   validUntil: string;
@@ -242,6 +301,10 @@ export type Invoice = {
   quoteId: string;
   description: string;
   amountSar: number;
+  lineItems: LineItem[];
+  vatNumber: string;
+  zatcaUuid: string;
+  sentStatus: "Not sent" | "Sent (sample)";
   status: InvoiceStatus;
   issuedOn: string;
   dueOn: string;
@@ -282,6 +345,9 @@ export type PortalData = {
   desks: Desk[];
   orders: Order[];
   certificates: Certificate[];
+  inspectionRecords: InspectionRecord[];
+  stickerStock: StickerStockItem[];
+  attendance: AttendanceRecord[];
   quotes: Quote[];
   invoices: Invoice[];
   payments: Payment[];
@@ -299,6 +365,10 @@ export type PortalData = {
 };
 
 export type OrderInput = Omit<Order, "id" | "number">;
+export type InspectionInput = Omit<InspectionRecord, "id">;
+export type StickerStockInput = Omit<StickerStockItem, "id">;
+export type AttendanceInput = Omit<AttendanceRecord, "id">;
+export type RegisterInput = Omit<RegisterItem, "id" | "code">;
 export type ClientInput = Omit<Client, "id" | "code">;
 export type QuoteInput = Omit<Quote, "id" | "number">;
 export type InvoiceInput = Omit<Invoice, "id" | "number">;

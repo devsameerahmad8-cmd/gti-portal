@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/icons";
 import { Logo, ShieldMark } from "@/components/logo";
-import { cx, formatLong, karachiTodayIso } from "@/lib/format";
+import { cx, formatLong, riyadhTodayIso } from "@/lib/format";
 import {
   groupHasActive,
   isNavItemActive,
@@ -19,6 +19,22 @@ import { usePortal } from "@/lib/store";
 
 const FAV_KEY = "gti-portal-favourites";
 const COLLAPSE_KEY = "gti-portal-sidebar-collapsed";
+const OPEN_GROUPS_KEY = "gti-portal-open-groups";
+
+function readOpenGroups(): Record<string, boolean> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(OPEN_GROUPS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object") return {};
+    return Object.fromEntries(
+      Object.entries(parsed as Record<string, unknown>).filter(([, value]) => typeof value === "boolean"),
+    ) as Record<string, boolean>;
+  } catch {
+    return {};
+  }
+}
 
 function readFavourites(): string[] {
   if (typeof window === "undefined") return [];
@@ -82,8 +98,10 @@ function NavPanel({
 }) {
   const [query, setQuery] = useState("");
   const [favourites, setFavourites] = useState<string[]>(() => readFavourites());
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => readOpenGroups());
 
+  // The group holding the current page opens automatically in resolveExpanded
+  // below, unless the manager closed it — no effect needed.
   const needle = query.trim().toLowerCase();
 
   const filteredTop = useMemo(() => {
@@ -106,7 +124,6 @@ function NavPanel({
   function resolveExpanded(group: NavGroup, overrides: Record<string, boolean>) {
     if (needle) return true;
     if (Object.prototype.hasOwnProperty.call(overrides, group.id)) return overrides[group.id];
-    if (pathname === "/dashboard" || pathname === "/ask") return false;
     if (groupHasActive(pathname, group)) return true;
     return group.defaultOpen;
   }
@@ -116,10 +133,15 @@ function NavPanel({
   }
 
   function toggleGroup(group: NavGroup) {
-    setOpenGroups((current) => ({
-      ...current,
-      [group.id]: !resolveExpanded(group, current),
-    }));
+    setOpenGroups((current) => {
+      const next = { ...current, [group.id]: !resolveExpanded(group, current) };
+      try {
+        window.localStorage.setItem(OPEN_GROUPS_KEY, JSON.stringify(next));
+      } catch {
+        // Sidebar state is a nicety; a full store must never break navigation.
+      }
+      return next;
+    });
   }
 
   function toggleFavourite(id: string) {
@@ -231,7 +253,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
-  const [today, setToday] = useState(() => formatLong(karachiTodayIso()));
+  const [today, setToday] = useState(() => formatLong(riyadhTodayIso()));
 
   useEffect(() => {
     if (!readSession()) {
@@ -240,7 +262,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
     }
     queueMicrotask(() => {
       setReady(true);
-      setToday(formatLong(karachiTodayIso()));
+      setToday(formatLong(riyadhTodayIso()));
       setCollapsed(window.localStorage.getItem(COLLAPSE_KEY) === "1");
     });
   }, [router]);

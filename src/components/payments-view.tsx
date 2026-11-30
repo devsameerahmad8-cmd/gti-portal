@@ -9,9 +9,8 @@ import { FilterBar } from "@/components/filter-bar";
 import { DetailFrame, FactGrid, MissingRecord, PageHeader, Panel, PrimaryLink } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { useListFilters } from "@/components/use-list-filters";
-import { formatDate, formatSar, inDateRange, includesQuery } from "@/lib/format";
+import { formatDate, formatSar, inDateRange, includesQuery, riyadhTodayIso } from "@/lib/format";
 import { clientName, invoiceById } from "@/lib/lookups";
-import { SAMPLE_TODAY } from "@/lib/seed";
 import { usePortal } from "@/lib/store";
 import { PAYMENT_METHODS, PAYMENT_STATUSES, type PaymentInput, type PaymentStatus } from "@/lib/types";
 
@@ -75,13 +74,44 @@ export function PaymentsList() {
 
 export function PaymentDetail() {
   const params = useParams<{ id: string }>();
-  const { data, updatePaymentStatus } = usePortal();
+  const router = useRouter();
+  const { data, updatePaymentStatus, voidPayment, deletePayment } = usePortal();
   const payment = data.payments.find((item) => item.id === params.id);
   if (!payment) return <MissingRecord href="/payments" label="Back to payments" />;
   const invoice = invoiceById(data, payment.invoiceId);
 
   return (
-    <DetailFrame backHref="/payments" backLabel="Payments" kicker={payment.number} title={formatSar(payment.amountSar)} badge={<StatusBadge value={payment.status} />}>
+    <DetailFrame
+      backHref="/payments"
+      backLabel="Payments"
+      kicker={payment.number}
+      title={formatSar(payment.amountSar)}
+      badge={<StatusBadge value={payment.status} />}
+      actions={
+        <span className="flex flex-wrap gap-2">
+          <Link href={`/payments/${payment.id}/edit`} className="inline-flex h-10 items-center rounded-lg border border-line bg-card px-4 text-sm">Edit payment</Link>
+          {payment.status !== "Void" ? (
+            <button
+              type="button"
+              className="inline-flex h-10 items-center rounded-lg border border-line bg-card px-4 text-sm text-amber-900"
+              onClick={() => voidPayment(payment.id)}
+            >
+              Void payment
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="inline-flex h-10 items-center rounded-lg border border-line bg-card px-4 text-sm text-rose-800"
+            onClick={() => {
+              deletePayment(payment.id);
+              router.push("/payments");
+            }}
+          >
+            Delete payment
+          </button>
+        </span>
+      }
+    >
       <FactGrid
         items={[
           { label: "Client", value: <Link href={`/clients/${payment.clientId}`} className="text-navy">{clientName(data, payment.clientId)}</Link> },
@@ -112,28 +142,54 @@ export function PaymentDetail() {
   );
 }
 
-export function PaymentForm() {
-  const { data, addPayment } = usePortal();
+export function PaymentEdit() {
+  const params = useParams<{ id: string }>();
+  return <PaymentForm key={params.id} paymentId={params.id} />;
+}
+
+export function PaymentForm({ paymentId }: { paymentId?: string }) {
+  const { data, addPayment, updatePayment } = usePortal();
   const router = useRouter();
   const params = useSearchParams();
   const preset = params.get("invoice") ?? data.invoices[0]?.id ?? "";
   const presetInvoice = data.invoices.find((invoice) => invoice.id === preset);
-  const [form, setForm] = useState<PaymentInput>({
-    invoiceId: preset,
-    clientId: presetInvoice?.clientId ?? data.clients[0]?.id ?? "",
-    amountSar: presetInvoice?.amountSar ?? 0,
-    status: "Received",
-    method: "Bank transfer",
-    paidOn: SAMPLE_TODAY,
-    reference: "",
-    note: "",
-  });
+  const existing = data.payments.find((payment) => payment.id === paymentId);
+  const [form, setForm] = useState<PaymentInput>(() =>
+    existing
+      ? {
+          invoiceId: existing.invoiceId,
+          clientId: existing.clientId,
+          amountSar: existing.amountSar,
+          status: existing.status,
+          method: existing.method,
+          paidOn: existing.paidOn,
+          reference: existing.reference,
+          note: existing.note,
+        }
+      : {
+          invoiceId: preset,
+          clientId: presetInvoice?.clientId ?? data.clients[0]?.id ?? "",
+          amountSar: presetInvoice?.amountSar ?? 0,
+          status: "Received",
+          method: "Bank transfer",
+          paidOn: riyadhTodayIso(),
+          reference: "",
+          note: "",
+        },
+  );
   const [error, setError] = useState("");
+
+  if (paymentId && !existing) return <MissingRecord href="/payments" label="Back to payments" />;
 
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!form.invoiceId || form.amountSar <= 0 || !form.paidOn || !form.reference.trim()) {
       setError("Invoice, amount, date, and reference are required.");
+      return;
+    }
+    if (paymentId) {
+      updatePayment(paymentId, form);
+      router.push(`/payments/${paymentId}`);
       return;
     }
     const id = addPayment(form);
@@ -142,7 +198,7 @@ export function PaymentForm() {
 
   return (
     <div className="grid gap-5">
-      <PageHeader title="Record payment" description="Sample receipt against an invoice. Amounts are SAR." />
+      <PageHeader title={paymentId ? "Edit payment" : "Record payment"} description="Sample receipt against an invoice. Amounts are SAR." />
       <form onSubmit={submit} className="grid gap-4 rounded-2xl border border-line bg-card p-5 sm:grid-cols-2">
         <FormError>{error}</FormError>
         <SelectField
@@ -162,7 +218,7 @@ export function PaymentForm() {
         <TextField label="Date" type="date" value={form.paidOn} onChange={(value) => setForm({ ...form, paidOn: value })} required />
         <TextField label="Reference" value={form.reference} onChange={(value) => setForm({ ...form, reference: value })} required />
         <TextField label="Note" value={form.note} onChange={(value) => setForm({ ...form, note: value })} />
-        <FormActions cancelHref="/payments" submitLabel="Save payment" />
+        <FormActions cancelHref={paymentId ? `/payments/${paymentId}` : "/payments"} submitLabel={paymentId ? "Save payment" : "Save payment"} />
       </form>
     </div>
   );

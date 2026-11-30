@@ -1,5 +1,5 @@
 import { formatDate, formatSar } from "@/lib/format";
-import { amountOwed, clientName, deskLabel } from "@/lib/lookups";
+import { amountOwed, clientName, personLabel } from "@/lib/lookups";
 import type { PortalData } from "@/lib/types";
 
 function findByCode(data: PortalData, token: string) {
@@ -8,7 +8,7 @@ function findByCode(data: PortalData, token: string) {
     (item) => item.number.toUpperCase() === needle || item.id.toUpperCase() === needle,
   );
   if (order) {
-    return `Order ${order.number}: ${order.title} for ${clientName(data, order.clientId)}. Status ${order.status}, site ${order.site}, date ${formatDate(order.date)}, desk ${deskLabel(data, order.inspectorId)}.`;
+    return `Order ${order.number}: ${order.title} for ${clientName(data, order.clientId)}. Status ${order.status}, site ${order.site}, date ${formatDate(order.date)}, desk ${personLabel(data, order.inspectorId)}.`;
   }
   const certificate = data.certificates.find(
     (item) =>

@@ -1,6 +1,5 @@
-import { addDays, formatDay, formatMonth } from "@/lib/format";
+import { addDays, formatDay, formatMonth, monthEnd, monthKey, monthStart, riyadhTodayIso } from "@/lib/format";
 import { amountOwed, certificatesForClient, ordersWithoutInvoice } from "@/lib/lookups";
-import { SAMPLE_MONTH_END, SAMPLE_MONTH_START, SAMPLE_TODAY } from "@/lib/seed";
 import type { Invoice, PortalData } from "@/lib/types";
 
 export type ChartRange = "Daily" | "Weekly" | "Monthly" | "Yearly";
@@ -10,21 +9,30 @@ export type ChartPoint = {
   amount: number;
 };
 
-function inMonth(iso: string) {
-  return iso >= SAMPLE_MONTH_START && iso <= SAMPLE_MONTH_END;
+/** Months present in the books, newest first, always including the current month. */
+export function availableMonths(data: PortalData): string[] {
+  const keys = new Set<string>([monthKey(riyadhTodayIso())]);
+  data.invoices.forEach((invoice) => keys.add(monthKey(invoice.issuedOn)));
+  data.orders.forEach((order) => keys.add(monthKey(order.date)));
+  data.quotes.forEach((quote) => keys.add(monthKey(quote.issuedOn)));
+  return [...keys].sort().reverse();
+}
+
+function inMonth(iso: string, key: string) {
+  return iso >= monthStart(key) && iso <= monthEnd(key);
 }
 
 function billed(invoices: Invoice[]) {
   return invoices.filter((invoice) => invoice.status !== "Draft");
 }
 
-export function dashboardMetrics(data: PortalData) {
-  const monthInvoices = billed(data.invoices).filter((invoice) => inMonth(invoice.issuedOn));
+export function dashboardMetrics(data: PortalData, month = monthKey(riyadhTodayIso())) {
+  const monthInvoices = billed(data.invoices).filter((invoice) => inMonth(invoice.issuedOn, month));
   const settled = monthInvoices
     .filter((invoice) => invoice.status === "Paid")
     .reduce((sum, invoice) => sum + invoice.amountSar, 0);
   const received = data.payments
-    .filter((payment) => payment.status === "Received" && inMonth(payment.paidOn))
+    .filter((payment) => payment.status === "Received" && inMonth(payment.paidOn, month))
     .reduce((sum, payment) => sum + payment.amountSar, 0);
   const pending = data.invoices
     .filter((invoice) => invoice.status === "Pending")
@@ -50,11 +58,11 @@ export function dashboardMetrics(data: PortalData) {
 
   return {
     cards: {
-      waitingCertificates: data.certificates.filter((certificate) => certificate.status === "Waiting" && inMonth(certificate.openedOn)).length,
-      quotesWaiting: data.quotes.filter((quote) => quote.status === "Sent" && inMonth(quote.issuedOn)).length,
-      workToInvoice: ordersWithoutInvoice(data).filter((order) => inMonth(order.date)).length,
-      recordsToFix: data.orders.filter((order) => order.recordIssue && inMonth(order.date)).length,
-      newOrders: data.orders.filter((order) => order.status === "New" && inMonth(order.date)).length,
+      waitingCertificates: data.certificates.filter((certificate) => certificate.status === "Waiting" && inMonth(certificate.openedOn, month)).length,
+      quotesWaiting: data.quotes.filter((quote) => quote.status === "Sent" && inMonth(quote.issuedOn, month)).length,
+      workToInvoice: ordersWithoutInvoice(data).filter((order) => inMonth(order.date, month)).length,
+      recordsToFix: data.orders.filter((order) => order.recordIssue && inMonth(order.date, month)).length,
+      newOrders: data.orders.filter((order) => order.status === "New" && inMonth(order.date, month)).length,
     },
     revenue: {
       billed: billedAmount,
@@ -63,7 +71,7 @@ export function dashboardMetrics(data: PortalData) {
       pending,
       overdue,
       outstanding: pending + overdue,
-      completedOrders: data.orders.filter((order) => order.status === "Completed" && inMonth(order.date)).length,
+      completedOrders: data.orders.filter((order) => order.status === "Completed" && inMonth(order.date, month)).length,
       totalOrders: data.orders.length,
     },
     recentOrders,
@@ -87,13 +95,13 @@ function weekStart(iso: string) {
 export function revenueSeries(data: PortalData, range: ChartRange): ChartPoint[] {
   if (range === "Daily") {
     return Array.from({ length: 14 }, (_, index) => {
-      const iso = addDays(SAMPLE_TODAY, index - 13);
+      const iso = addDays(riyadhTodayIso(), index - 13);
       return { label: formatDay(iso), amount: sumOn(data.invoices, (issued) => issued === iso) };
     });
   }
 
   if (range === "Weekly") {
-    const start = weekStart(SAMPLE_TODAY);
+    const start = weekStart(riyadhTodayIso());
     return Array.from({ length: 8 }, (_, index) => {
       const iso = addDays(start, (index - 7) * 7);
       const end = addDays(iso, 6);
@@ -113,7 +121,7 @@ export function revenueSeries(data: PortalData, range: ChartRange): ChartPoint[]
   }
 
   return Array.from({ length: 6 }, (_, index) => {
-    const iso = addDays(SAMPLE_MONTH_START, 0);
+    const iso = addDays(monthStart(monthKey(riyadhTodayIso())), 0);
     const [year, month] = iso.split("-").map(Number);
     const shifted = new Date(Date.UTC(year, month - 1 - (5 - index), 1));
     const key = `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, "0")}`;

@@ -12,10 +12,10 @@ export function deskById(data: PortalData, id: string) {
   return data.desks.find((desk) => desk.id === id);
 }
 
-export function deskLabel(data: PortalData, id: string) {
+export function personLabel(data: PortalData, id: string) {
   const desk = deskById(data, id);
   if (!desk) return "Unassigned desk";
-  return `${desk.code} · ${desk.role}`;
+  return desk.personName ? `${desk.code} · ${desk.personName}` : `${desk.code} · ${desk.role}`;
 }
 
 export function orderById(data: PortalData, id: string) {

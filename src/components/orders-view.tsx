@@ -15,9 +15,8 @@ import {
 import { DetailFrame, FactGrid, MissingRecord, PageHeader, Panel, PrimaryLink } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { useListFilters } from "@/components/use-list-filters";
-import { formatDate, inDateRange, includesQuery } from "@/lib/format";
-import { clientName, deskLabel, ordersWithoutInvoice } from "@/lib/lookups";
-import { SAMPLE_TODAY } from "@/lib/seed";
+import { formatDate, inDateRange, includesQuery, riyadhTodayIso } from "@/lib/format";
+import { clientName, personLabel, ordersWithoutInvoice } from "@/lib/lookups";
 import { usePortal } from "@/lib/store";
 import { ORDER_STATUSES, SERVICE_TYPES, type Order, type OrderInput } from "@/lib/types";
 
@@ -26,10 +25,11 @@ const filters = ["All", ...ORDER_STATUSES, "To invoice", "Needs a fix"];
 function blank(clientId: string, inspectorId: string): OrderInput {
   return {
     clientId,
+    quoteId: "",
     serviceType: "Inspection",
     title: "",
     site: "",
-    date: SAMPLE_TODAY,
+    date: riyadhTodayIso(),
     status: "New",
     inspectorId,
     recordIssue: "",
@@ -40,6 +40,7 @@ function blank(clientId: string, inspectorId: string): OrderInput {
 function toInput(order: Order): OrderInput {
   return {
     clientId: order.clientId,
+    quoteId: order.quoteId,
     serviceType: order.serviceType,
     title: order.title,
     site: order.site,
@@ -80,7 +81,7 @@ export function OrdersList() {
         order.serviceType,
         order.site,
         clientName(data, order.clientId),
-        deskLabel(data, order.inspectorId),
+        personLabel(data, order.inspectorId),
       ]);
     });
     return filtered.sort((a, b) => {
@@ -178,7 +179,7 @@ export function OrdersList() {
                     <StatusBadge value={order.status} />
                   </div>
                   <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted">
-                    <span>Desk {deskLabel(data, order.inspectorId)}</span>
+                    <span>Desk {personLabel(data, order.inspectorId)}</span>
                     <span className="tabular-nums">{formatDate(order.date)}</span>
                     <span className="tabular-nums">{certCount} certificates</span>
                     <span>{order.site}</span>
@@ -197,7 +198,7 @@ export function OrdersList() {
 
 export function OrderDetail() {
   const params = useParams<{ id: string }>();
-  const { data, raiseCertificate } = usePortal();
+  const { data, raiseCertificate, convertOrderToInvoice, deleteOrder } = usePortal();
   const router = useRouter();
   const order = data.orders.find((item) => item.id === params.id);
   if (!order) return <MissingRecord href="/orders" label="Back to orders" />;
@@ -212,9 +213,21 @@ export function OrderDetail() {
       title={order.title}
       badge={<StatusBadge value={order.status} />}
       actions={
-        <Link href={`/orders/${order.id}/edit`} className="inline-flex h-10 items-center rounded-lg border border-line bg-card px-4 text-sm">
-          Edit order
-        </Link>
+        <span className="flex flex-wrap gap-2">
+          <Link href={`/orders/${order.id}/edit`} className="inline-flex h-10 items-center rounded-lg border border-line bg-card px-4 text-sm">
+            Edit order
+          </Link>
+          <button
+            type="button"
+            className="inline-flex h-10 items-center rounded-lg border border-line bg-card px-4 text-sm text-rose-800"
+            onClick={() => {
+              deleteOrder(order.id);
+              router.push("/orders");
+            }}
+          >
+            Delete order
+          </button>
+        </span>
       }
     >
       {order.recordIssue ? <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-950">Record to fix: {order.recordIssue}</p> : null}
@@ -224,7 +237,7 @@ export function OrderDetail() {
           { label: "Service", value: order.serviceType },
           { label: "Date", value: formatDate(order.date) },
           { label: "Site", value: order.site },
-          { label: "Inspector", value: <Link href={`/team/${order.inspectorId}`} className="text-navy">{deskLabel(data, order.inspectorId)}</Link> },
+          { label: "Inspector", value: <Link href={`/team/${order.inspectorId}`} className="text-navy">{personLabel(data, order.inspectorId)}</Link> },
           { label: "Status", value: order.status },
         ]}
       />
@@ -257,7 +270,23 @@ export function OrderDetail() {
       </Panel>
       <Panel title="Invoices">
         {invoices.length === 0 ? (
-          <p className="text-sm text-muted">No invoice is linked to this job.</p>
+          order.status === "Completed" ? (
+            <span className="grid gap-2">
+              <p className="text-sm text-muted">No invoice is linked to this completed job.</p>
+              <button
+                type="button"
+                className="h-10 w-fit rounded-lg bg-navy px-4 text-sm font-medium text-white"
+                onClick={() => {
+                  const id = convertOrderToInvoice(order.id);
+                  if (id) router.push(`/invoices/${id}`);
+                }}
+              >
+                Create invoice
+              </button>
+            </span>
+          ) : (
+            <p className="text-sm text-muted">No invoice is linked to this job. Invoices are created once the job is completed.</p>
+          )
         ) : (
           <ul className="grid gap-2 text-sm">
             {invoices.map((invoice) => (

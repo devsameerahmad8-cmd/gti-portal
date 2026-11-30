@@ -6,12 +6,12 @@ import { FormEvent, useMemo, useState } from "react";
 import { DataTable } from "@/components/data-table";
 import { FormActions, FormError, NumberField, SelectField, TextField } from "@/components/fields";
 import { FilterBar } from "@/components/filter-bar";
+import { LineItemsEditor, VatBreakdownTable, vatBreakdown } from "@/components/line-items";
 import { DetailFrame, FactGrid, MissingRecord, PageHeader, Panel, PrimaryLink } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { useListFilters } from "@/components/use-list-filters";
-import { formatDate, formatSar, inDateRange, includesQuery } from "@/lib/format";
+import { addDays, formatDate, formatSar, inDateRange, includesQuery, riyadhTodayIso } from "@/lib/format";
 import { amountOwed, clientName, orderById } from "@/lib/lookups";
-import { SAMPLE_TODAY } from "@/lib/seed";
 import { usePortal } from "@/lib/store";
 import { INVOICE_STATUSES, type Invoice, type InvoiceInput } from "@/lib/types";
 
@@ -22,6 +22,10 @@ function toInput(invoice: Invoice): InvoiceInput {
     quoteId: invoice.quoteId,
     description: invoice.description,
     amountSar: invoice.amountSar,
+    lineItems: invoice.lineItems,
+    vatNumber: invoice.vatNumber,
+    zatcaUuid: invoice.zatcaUuid,
+    sentStatus: invoice.sentStatus,
     status: invoice.status,
     issuedOn: invoice.issuedOn,
     dueOn: invoice.dueOn,
@@ -89,10 +93,12 @@ export function InvoicesList() {
 
 export function InvoiceDetail() {
   const params = useParams<{ id: string }>();
-  const { data } = usePortal();
+  const router = useRouter();
+  const { data, updateInvoice, deleteInvoice } = usePortal();
   const invoice = data.invoices.find((item) => item.id === params.id);
   if (!invoice) return <MissingRecord href="/invoices" label="Back to invoices" />;
   const payments = data.payments.filter((payment) => payment.invoiceId === invoice.id);
+  const received = payments.filter((payment) => payment.status === "Received").reduce((sum, payment) => sum + payment.amountSar, 0);
   const order = orderById(data, invoice.orderId);
 
   return (
@@ -102,7 +108,28 @@ export function InvoiceDetail() {
       kicker={invoice.number}
       title={invoice.description}
       badge={<StatusBadge value={invoice.status} />}
-      actions={<Link href={`/invoices/${invoice.id}/edit`} className="inline-flex h-10 items-center rounded-lg border border-line bg-card px-4 text-sm">Edit invoice</Link>}
+      actions={
+        <span className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="inline-flex h-10 items-center rounded-lg border border-line bg-card px-4 text-sm"
+            onClick={() => window.print()}
+          >
+            Print / PDF
+          </button>
+          <Link href={`/invoices/${invoice.id}/edit`} className="inline-flex h-10 items-center rounded-lg border border-line bg-card px-4 text-sm">Edit invoice</Link>
+          <button
+            type="button"
+            className="inline-flex h-10 items-center rounded-lg border border-line bg-card px-4 text-sm text-rose-800"
+            onClick={() => {
+              deleteInvoice(invoice.id);
+              router.push("/invoices");
+            }}
+          >
+            Delete invoice
+          </button>
+        </span>
+      }
     >
       <FactGrid
         items={[
@@ -112,13 +139,27 @@ export function InvoiceDetail() {
           { label: "Issued", value: formatDate(invoice.issuedOn) },
           { label: "Due", value: formatDate(invoice.dueOn) },
           { label: "Job", value: order ? <Link href={`/orders/${order.id}`} className="text-navy">{order.number}</Link> : "Not linked" },
+          { label: "VAT number", value: invoice.vatNumber || "—" },
+          { label: "ZATCA UUID", value: invoice.zatcaUuid || "—" },
+          { label: "Sent", value: invoice.sentStatus },
         ]}
       />
-      <Panel title="Payments">
-        {payments.length === 0 ? (
-          <p className="text-sm text-muted">No payments recorded.</p>
+      <Panel title="Lines and VAT">
+        {invoice.lineItems.length > 0 ? (
+          <VatBreakdownTable items={invoice.lineItems} total={invoice.amountSar} />
         ) : (
-          <ul className="grid gap-2 text-sm">
+          <p className="text-sm text-muted">Single-amount invoice — no line items. Total {formatSar(invoice.amountSar)}.</p>
+        )}
+      </Panel>
+      <Panel title="Payments">
+        <p className="text-sm">
+          Received <strong className="tabular-nums">{formatSar(received)}</strong> of {formatSar(invoice.amountSar)}
+          {received > 0 && received < invoice.amountSar ? " — partially paid" : received >= invoice.amountSar ? " — fully paid" : " — nothing received yet"}.
+        </p>
+        {payments.length === 0 ? (
+          <p className="mt-2 text-sm text-muted">No payments recorded.</p>
+        ) : (
+          <ul className="mt-2 grid gap-2 text-sm">
             {payments.map((payment) => (
               <li key={payment.id}>
                 <Link href={`/payments/${payment.id}`} className="text-navy">
@@ -132,6 +173,18 @@ export function InvoiceDetail() {
           Record a payment
         </Link>
       </Panel>
+      {invoice.sentStatus !== "Sent (sample)" ? (
+        <Panel title="Send">
+          <p className="text-sm text-muted">Sample only — this flips the local sent flag; no email is actually sent.</p>
+          <button
+            type="button"
+            className="mt-3 h-10 rounded-lg bg-navy px-4 text-sm font-medium text-white"
+            onClick={() => updateInvoice(invoice.id, { ...toInput(invoice), sentStatus: "Sent (sample)" })}
+          >
+            Mark sent (sample)
+          </button>
+        </Panel>
+      ) : null}
     </DetailFrame>
   );
 }
@@ -154,9 +207,13 @@ export function InvoiceForm({ invoiceId }: { invoiceId?: string }) {
           quoteId: "",
           description: "",
           amountSar: 0,
+          lineItems: [],
+          vatNumber: "300000000000003",
+          zatcaUuid: crypto.randomUUID(),
+          sentStatus: "Not sent",
           status: "Pending",
-          issuedOn: SAMPLE_TODAY,
-          dueOn: "2026-12-13",
+          issuedOn: riyadhTodayIso(),
+          dueOn: addDays(riyadhTodayIso(), 14),
         },
   );
   const [error, setError] = useState("");
@@ -165,22 +222,24 @@ export function InvoiceForm({ invoiceId }: { invoiceId?: string }) {
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (!form.clientId || !form.description.trim() || form.amountSar <= 0 || !form.issuedOn || !form.dueOn) {
+    const amountSar = form.lineItems.length > 0 ? vatBreakdown(form.lineItems).total : form.amountSar;
+    if (!form.clientId || !form.description.trim() || amountSar <= 0 || !form.issuedOn || !form.dueOn) {
       setError("Client, description, amount, issue date, and due date are required.");
       return;
     }
+    const payload = { ...form, amountSar };
     if (invoiceId) {
-      updateInvoice(invoiceId, form);
+      updateInvoice(invoiceId, payload);
       router.push(`/invoices/${invoiceId}`);
       return;
     }
-    const id = addInvoice(form);
+    const id = addInvoice(payload);
     router.push(`/invoices/${id}`);
   }
 
   return (
     <div className="grid gap-5">
-      <PageHeader title={invoiceId ? "Edit invoice" : "New invoice"} description="Status can be paid, pending, overdue, or draft. Amounts are SAR." />
+      <PageHeader title={invoiceId ? "Edit invoice" : "New invoice"} description="Paid is never set by hand — it is worked out from recorded payments. Amounts are SAR." />
       <form onSubmit={submit} className="grid gap-4 rounded-2xl border border-line bg-card p-5 sm:grid-cols-2">
         <FormError>{error}</FormError>
         <SelectField label="Client" value={form.clientId} onChange={(value) => setForm({ ...form, clientId: value })} options={data.clients.map((client) => ({ value: client.id, label: client.name }))} required />
@@ -191,14 +250,26 @@ export function InvoiceForm({ invoiceId }: { invoiceId?: string }) {
           options={[{ value: "", label: "No linked job" }, ...data.orders.map((order) => ({ value: order.id, label: `${order.number} · ${order.title}` }))]}
         />
         <TextField label="Description" value={form.description} onChange={(value) => setForm({ ...form, description: value })} required />
-        <NumberField label="Amount (SAR)" value={String(form.amountSar)} onChange={(value) => setForm({ ...form, amountSar: Number(value) })} required />
-        <SelectField label="Status" value={form.status} onChange={(value) => setForm({ ...form, status: value as InvoiceInput["status"] })} options={INVOICE_STATUSES.map((item) => ({ value: item, label: item }))} />
+        {form.lineItems.length === 0 ? (
+          <NumberField label="Amount (SAR)" value={String(form.amountSar)} onChange={(value) => setForm({ ...form, amountSar: Number(value) })} required />
+        ) : (
+          <p className="grid gap-1 text-sm font-medium text-ink">
+            Amount (SAR)
+            <span className="flex h-10 items-center rounded-lg border border-line bg-[#f7f9fb] px-3 text-sm tabular-nums text-ink">
+              {formatSar(vatBreakdown(form.lineItems).total)} — from line items below
+            </span>
+          </p>
+        )}
+        <LineItemsEditor items={form.lineItems} onChange={(lineItems) => setForm({ ...form, lineItems })} />
+        <SelectField label="Status" value={form.status} onChange={(value) => setForm({ ...form, status: value as InvoiceInput["status"] })} options={INVOICE_STATUSES.filter((item) => item !== "Paid" || existing?.status === "Paid").map((item) => ({ value: item, label: item }))} />
         <SelectField
           label="Linked quote"
           value={form.quoteId}
           onChange={(value) => setForm({ ...form, quoteId: value })}
           options={[{ value: "", label: "No linked quote" }, ...data.quotes.map((quote) => ({ value: quote.id, label: `${quote.number} · ${quote.title}` }))]}
         />
+        <TextField label="VAT number" value={form.vatNumber} onChange={(value) => setForm({ ...form, vatNumber: value })} />
+        <TextField label="ZATCA UUID" value={form.zatcaUuid} onChange={(value) => setForm({ ...form, zatcaUuid: value })} />
         <TextField label="Issued" type="date" value={form.issuedOn} onChange={(value) => setForm({ ...form, issuedOn: value })} required />
         <TextField label="Due" type="date" value={form.dueOn} onChange={(value) => setForm({ ...form, dueOn: value })} required />
         <FormActions cancelHref={invoiceId ? `/invoices/${invoiceId}` : "/invoices"} submitLabel={invoiceId ? "Save invoice" : "Create invoice"} />

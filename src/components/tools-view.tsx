@@ -17,7 +17,7 @@ export function ToolsView() {
   const [net, setNet] = useState("10000");
   const [issued, setIssued] = useState(() =>
     new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Karachi",
+      timeZone: "Asia/Riyadh",
       year: "numeric",
       month: "2-digit",
       day: "2-digit",

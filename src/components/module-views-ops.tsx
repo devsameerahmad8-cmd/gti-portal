@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useState } from "react";
 import { StatusBadge } from "@/components/status-badge";
 import {
   SampleCards,
@@ -10,10 +10,10 @@ import {
   SampleTablePage,
 } from "@/components/sample-module";
 import { PageHeader, PrimaryLink } from "@/components/page-header";
-import { formatDate, formatMonth, formatSar, karachiTodayIso } from "@/lib/format";
-import { clientName, deskLabel } from "@/lib/lookups";
+import { addDays, formatDate, formatMonth, formatSar, riyadhTodayIso } from "@/lib/format";
+import { clientName, personLabel } from "@/lib/lookups";
 import { reportSummaries } from "@/lib/metrics";
-import { EXPENSE_CATEGORIES, SALARY_STATUSES, type ExpenseCategory, type SalaryStatus } from "@/lib/types";
+import { EXPENSE_CATEGORIES, SALARY_STATUSES, SERVICE_TYPES, type ExpenseCategory, type SalaryStatus } from "@/lib/types";
 import { usePortal } from "@/lib/store";
 
 const field = "h-10 w-full rounded-lg border border-line bg-white px-3 text-sm text-ink";
@@ -22,34 +22,81 @@ const SAMPLE_WORKBOOKS = [
   {
     id: "jobs",
     name: "Sample jobs workbook",
-    rows: [
-      { colA: "GTI-JOB-IMPORT-1", colB: "Sample Client — North Yard", colC: "Inspection", colD: "Offline bay check" },
-      { colA: "GTI-JOB-IMPORT-2", colB: "Sample Client — Gulf Workshop", colC: "Testing", colD: "Coupon hardness set" },
-      { colA: "GTI-JOB-IMPORT-3", colB: "Sample Client — Red Dune Plant", colC: "NDT", colD: "Seam scan package" },
-    ],
+    kind: "orders" as const,
+    csv: [
+      "title,client,serviceType,date,site",
+      "Offline bay check,Sample Client — North Yard,Inspection,2026-11-30,North Yard",
+      "Coupon hardness set,Sample Client — Gulf Workshop,Testing,2026-12-01,Main Workshop",
+      "Seam scan package,Sample Client — Red Dune Plant,NDT,2026-12-02,Plant 2",
+    ].join("\n"),
   },
   {
     id: "clients",
     name: "Sample clients workbook",
-    rows: [
-      { colA: "GTI-C-IMPORT-1", colB: "Sample Client — Coastal Yard", colC: "Jubail", colD: "Active" },
-      { colA: "GTI-C-IMPORT-2", colB: "Sample Client — Inland Depot", colC: "Riyadh", colD: "Active" },
-    ],
+    kind: "clients" as const,
+    csv: [
+      "name,sector,city,email,phone",
+      "Coastal Yard Services,Marine,Jubail,ops@coastal.example,0501234567",
+      "Inland Depot Trading,Logistics,Riyadh,hello@inland.example,0507654321",
+    ].join("\n"),
   },
 ] as const;
+
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let inQuotes = false;
+  const pushField = () => {
+    row.push(field.trim());
+    field = "";
+  };
+  const pushRow = () => {
+    pushField();
+    if (row.some((cell) => cell !== "")) rows.push(row);
+    row = [];
+  };
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (inQuotes) {
+      if (char === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += char;
+      }
+    } else if (char === '"') {
+      inQuotes = true;
+    } else if (char === ",") {
+      pushField();
+    } else if (char === "\n" || char === "\r") {
+      if (char === "\r" && text[i + 1] === "\n") i++;
+      pushRow();
+    } else {
+      field += char;
+    }
+  }
+  if (field !== "" || row.length > 0) pushRow();
+  return rows;
+}
 
 export function TeamEmployeesView() {
   const { data } = usePortal();
   return (
     <SampleTablePage
       title="Employees"
-      description="Sample desks treated as the employee register. Desk codes only — no personal names."
+      description="People behind the desks — the employee register with names, roles and qualifications."
       rows={data.desks}
       rowKey={(row) => row.id}
       href={(row) => `/team/${row.id}`}
-      searchKeys={(row) => [row.code, row.role, row.discipline, row.base, row.status]}
+      searchKeys={(row) => [row.code, row.personName, row.role, row.discipline, row.base, row.status]}
       columns={[
         { key: "code", header: "Desk", cell: (row) => row.code },
+        { key: "person", header: "Person", cell: (row) => row.personName || "—" },
         { key: "role", header: "Role", cell: (row) => row.role },
         { key: "discipline", header: "Discipline", cell: (row) => row.discipline },
         { key: "base", header: "Base", cell: (row) => row.base },
@@ -60,9 +107,9 @@ export function TeamEmployeesView() {
 }
 
 export function TeamSalaryView() {
-  const { data, addSalary } = usePortal();
+  const { data, addSalary, deleteSalary } = usePortal();
   const [deskId, setDeskId] = useState(data.desks[0]?.id ?? "");
-  const [month, setMonth] = useState(karachiTodayIso().slice(0, 7));
+  const [month, setMonth] = useState(riyadhTodayIso().slice(0, 7));
   const [amount, setAmount] = useState("12000");
   const [status, setStatus] = useState<SalaryStatus>("Recorded");
   const [note, setNote] = useState("");
@@ -97,7 +144,7 @@ export function TeamSalaryView() {
               status,
               note: note.trim() || "Sample salary record",
             });
-            setConfirm(`Salary recorded for ${deskLabel(data, deskId)} · ${formatMonth(`${month}-01`)} · ${formatSar(amountSar)}.`);
+            setConfirm(`Salary recorded for ${personLabel(data, deskId)} · ${formatMonth(`${month}-01`)} · ${formatSar(amountSar)}.`);
             setError("");
             setNote("");
           }}
@@ -147,18 +194,46 @@ export function TeamSalaryView() {
           {confirm ? <p className="text-sm text-navy">{confirm}</p> : null}
         </form>
       </SampleFormPage>
+      <SampleCards
+        items={[
+          {
+            label: "Payroll total",
+            value: formatSar(data.salaries.reduce((sum, row) => sum + row.amountSar, 0)),
+            hint: `${data.salaries.length} salary records`,
+          },
+          {
+            label: "Paid",
+            value: formatSar(data.salaries.filter((row) => row.status === "Paid").reduce((sum, row) => sum + row.amountSar, 0)),
+            hint: `${data.salaries.filter((row) => row.status === "Paid").length} paid records`,
+          },
+          {
+            label: "Recorded (unpaid)",
+            value: formatSar(data.salaries.filter((row) => row.status !== "Paid").reduce((sum, row) => sum + row.amountSar, 0)),
+            hint: `${data.salaries.filter((row) => row.status !== "Paid").length} unpaid records`,
+          },
+        ]}
+      />
       <SampleTablePage
         title="Salary records"
         description="Sample salary lines stored in this browser."
         rows={data.salaries}
         rowKey={(row) => row.id}
-        searchKeys={(row) => [row.number, deskLabel(data, row.deskId), row.month, row.status]}
+        searchKeys={(row) => [row.number, personLabel(data, row.deskId), row.month, row.status]}
         columns={[
           { key: "number", header: "Record", cell: (row) => row.number },
-          { key: "desk", header: "Desk", cell: (row) => deskLabel(data, row.deskId) },
+          { key: "desk", header: "Desk", cell: (row) => personLabel(data, row.deskId) },
           { key: "month", header: "Month", cell: (row) => formatMonth(`${row.month}-01`) },
           { key: "amount", header: "Amount", cell: (row) => formatSar(row.amountSar) },
           { key: "status", header: "Status", cell: (row) => row.status },
+          {
+            key: "delete",
+            header: "Delete",
+            cell: (row) => (
+              <button type="button" className="rounded-lg border border-line px-3 py-1.5 text-sm text-rose-800" onClick={() => deleteSalary(row.id)}>
+                Delete
+              </button>
+            ),
+          },
         ]}
       />
     </div>
@@ -173,7 +248,7 @@ export function TeamTodosView() {
       .map((order) => ({
         id: `issue-${order.id}`,
         item: `Correct record on ${order.number}`,
-        desk: deskLabel(data, order.inspectorId),
+        desk: personLabel(data, order.inspectorId),
         status: "Open sample task",
       })),
     ...data.certificates
@@ -204,10 +279,10 @@ export function TeamTodosView() {
 }
 
 export function TeamLeaveView() {
-  const { data, addLeave, setLeaveStatus } = usePortal();
+  const { data, addLeave, setLeaveStatus, deleteLeave } = usePortal();
   const [deskId, setDeskId] = useState(data.desks[0]?.id ?? "");
-  const [from, setFrom] = useState(karachiTodayIso());
-  const [to, setTo] = useState(karachiTodayIso());
+  const [from, setFrom] = useState(riyadhTodayIso());
+  const [to, setTo] = useState(riyadhTodayIso());
   const [reason, setReason] = useState("");
   const [confirm, setConfirm] = useState("");
 
@@ -272,23 +347,41 @@ export function TeamLeaveView() {
           <tbody>
             {data.leave.map((row) => (
               <tr key={row.id} className="border-t border-line">
-                <td className="px-4 py-3">{deskLabel(data, row.deskId)}</td>
+                <td className="px-4 py-3">{personLabel(data, row.deskId)}</td>
                 <td className="px-4 py-3 tabular-nums">{formatDate(row.from)}</td>
                 <td className="px-4 py-3 tabular-nums">{formatDate(row.to)}</td>
                 <td className="px-4 py-3">{row.reason}</td>
                 <td className="px-4 py-3">{row.status}</td>
                 <td className="px-4 py-3">
-                  {row.status === "Pending" ? (
+                  <span className="flex flex-wrap gap-2">
+                    {row.status === "Pending" ? (
+                      <>
+                        <button
+                          type="button"
+                          className="rounded-lg border border-line px-3 py-1.5 text-sm text-navy"
+                          onClick={() => setLeaveStatus(row.id, "Approved")}
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          className="rounded-lg border border-line px-3 py-1.5 text-sm text-rose-800"
+                          onClick={() => setLeaveStatus(row.id, "Declined")}
+                        >
+                          Decline
+                        </button>
+                      </>
+                    ) : (
+                      <span className="text-xs text-muted">—</span>
+                    )}
                     <button
                       type="button"
-                      className="rounded-lg border border-line px-3 py-1.5 text-sm text-navy"
-                      onClick={() => setLeaveStatus(row.id, "Approved")}
+                      className="rounded-lg border border-line px-3 py-1.5 text-sm text-rose-800"
+                      onClick={() => deleteLeave(row.id)}
                     >
-                      Approve
+                      Delete
                     </button>
-                  ) : (
-                    <span className="text-xs text-muted">—</span>
-                  )}
+                  </span>
                 </td>
               </tr>
             ))}
@@ -300,29 +393,81 @@ export function TeamLeaveView() {
 }
 
 export function TeamAttendanceView() {
-  const { data } = usePortal();
-  const rows = data.desks.map((desk) => ({
-    id: desk.id,
-    code: desk.code,
-    base: desk.base,
-    status: desk.status,
-    mark: desk.status === "Off duty" ? "Not marked present" : "Present on sample roster",
-  }));
+  const { data, addAttendance } = usePortal();
+  const [date, setDate] = useState(riyadhTodayIso());
+  const [marks, setMarks] = useState<Record<string, string>>({});
+  const [confirm, setConfirm] = useState("");
+  const saved = data.attendance.filter((record) => record.date === date);
+  const savedByDesk = new Map(saved.map((record) => [record.deskId, record.status]));
+  const statuses = ["Present", "Absent", "Leave", "Off duty"] as const;
+
   return (
-    <SampleTablePage
-      title="Attendance"
-      description="Sample attendance marks derived from desk status."
-      rows={rows}
-      rowKey={(row) => row.id}
-      href={(row) => `/team/${row.id}`}
-      searchKeys={(row) => [row.code, row.base, row.mark, row.status]}
-      columns={[
-        { key: "code", header: "Desk", cell: (row) => row.code },
-        { key: "base", header: "Base", cell: (row) => row.base },
-        { key: "status", header: "Desk status", cell: (row) => <StatusBadge value={row.status} /> },
-        { key: "mark", header: "Attendance", cell: (row) => row.mark },
-      ]}
-    />
+    <div className="mx-auto grid max-w-[1440px] gap-5">
+      <PageHeader title="Attendance" description="Mark attendance per desk for a chosen date. Marks are stored in this browser." />
+      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-card p-4 shadow-sm">
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          Date
+          <input type="date" value={date} onChange={(event) => setDate(event.target.value)} className={field} />
+        </label>
+        <p className="text-sm text-muted">
+          {saved.length} of {data.desks.length} desks marked for {formatDate(date)}
+        </p>
+        {confirm ? <p className="text-sm text-navy">{confirm}</p> : null}
+      </div>
+      <div className="overflow-hidden rounded-2xl border border-line bg-card shadow-sm">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[720px] text-left text-sm">
+            <thead className="bg-[#f7f9fb] text-xs text-muted">
+              <tr>
+                <th className="px-4 py-3 font-medium">Desk</th>
+                <th className="px-4 py-3 font-medium">Person</th>
+                <th className="px-4 py-3 font-medium">Base</th>
+                <th className="px-4 py-3 font-medium">Mark for {formatDate(date)}</th>
+                <th className="px-4 py-3 font-medium">Saved</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.desks.map((desk) => {
+                const current = marks[desk.id] ?? savedByDesk.get(desk.id) ?? "Present";
+                return (
+                  <tr key={desk.id} className="border-t border-line">
+                    <td className="px-4 py-3">
+                      <Link href={`/team/${desk.id}`} className="font-medium text-navy hover:underline">{desk.code}</Link>
+                    </td>
+                    <td className="px-4 py-3">{desk.personName || "—"}</td>
+                    <td className="px-4 py-3">{desk.base}</td>
+                    <td className="px-4 py-3">
+                      <span className="flex items-center gap-2">
+                        <select
+                          value={current}
+                          onChange={(event) => setMarks((prev) => ({ ...prev, [desk.id]: event.target.value }))}
+                          className="h-9 rounded-lg border border-line bg-white px-2 text-sm"
+                        >
+                          {statuses.map((status) => (
+                            <option key={status}>{status}</option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          className="rounded-lg border border-line px-3 py-1.5 text-sm text-navy"
+                          onClick={() => {
+                            addAttendance({ deskId: desk.id, date, status: current as (typeof statuses)[number] });
+                            setConfirm(`Marked ${desk.code} as ${current} for ${formatDate(date)}.`);
+                          }}
+                        >
+                          Save
+                        </button>
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">{savedByDesk.get(desk.id) ?? "Not marked"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -331,7 +476,7 @@ export function TeamPettyCashView() {
   const [deskId, setDeskId] = useState(data.desks[0]?.id ?? "");
   const [direction, setDirection] = useState<"In" | "Out">("Out");
   const [amount, setAmount] = useState("100");
-  const [date, setDate] = useState(karachiTodayIso());
+  const [date, setDate] = useState(riyadhTodayIso());
   const [note, setNote] = useState("");
   const [confirm, setConfirm] = useState("");
   const balance = data.pettyCash.reduce(
@@ -409,10 +554,10 @@ export function TeamPettyCashView() {
         description="Sample float movements."
         rows={data.pettyCash}
         rowKey={(row) => row.id}
-        searchKeys={(row) => [row.number, deskLabel(data, row.deskId), row.note, row.direction]}
+        searchKeys={(row) => [row.number, personLabel(data, row.deskId), row.note, row.direction]}
         columns={[
           { key: "number", header: "Line", cell: (row) => row.number },
-          { key: "desk", header: "Desk", cell: (row) => deskLabel(data, row.deskId) },
+          { key: "desk", header: "Desk", cell: (row) => personLabel(data, row.deskId) },
           { key: "dir", header: "In/Out", cell: (row) => row.direction },
           { key: "amount", header: "Amount", cell: (row) => formatSar(row.amountSar) },
           { key: "date", header: "Date", cell: (row) => formatDate(row.date) },
@@ -429,7 +574,7 @@ export function TeamTravelView() {
     id: order.id,
     number: order.number,
     site: order.site,
-    desk: deskLabel(data, order.inspectorId),
+    desk: personLabel(data, order.inspectorId),
     date: order.date,
   }));
   return (
@@ -455,7 +600,7 @@ export function TeamCashHandoverView() {
   const [fromDeskId, setFromDeskId] = useState(data.desks[0]?.id ?? "");
   const [toDeskId, setToDeskId] = useState(data.desks[1]?.id ?? data.desks[0]?.id ?? "");
   const [amount, setAmount] = useState("250");
-  const [date, setDate] = useState(karachiTodayIso());
+  const [date, setDate] = useState(riyadhTodayIso());
   const [note, setNote] = useState("");
   const [confirm, setConfirm] = useState("");
 
@@ -543,8 +688,8 @@ export function TeamCashHandoverView() {
             {data.cashHandovers.map((row) => (
               <tr key={row.id} className="border-t border-line">
                 <td className="px-4 py-3">{row.number}</td>
-                <td className="px-4 py-3">{deskLabel(data, row.fromDeskId)}</td>
-                <td className="px-4 py-3">{deskLabel(data, row.toDeskId)}</td>
+                <td className="px-4 py-3">{personLabel(data, row.fromDeskId)}</td>
+                <td className="px-4 py-3">{personLabel(data, row.toDeskId)}</td>
                 <td className="px-4 py-3 tabular-nums">{formatSar(row.amountSar)}</td>
                 <td className="px-4 py-3">{row.status}</td>
                 <td className="px-4 py-3">
@@ -574,7 +719,7 @@ export function TeamRecordExpenseView() {
   const [deskId, setDeskId] = useState(data.desks[0]?.id ?? "");
   const [category, setCategory] = useState<ExpenseCategory>("Travel");
   const [amount, setAmount] = useState("250");
-  const [date, setDate] = useState(karachiTodayIso());
+  const [date, setDate] = useState(riyadhTodayIso());
   const [note, setNote] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
@@ -668,7 +813,7 @@ export function TeamRecordExpenseView() {
 }
 
 export function TeamExpensesView() {
-  const { data } = usePortal();
+  const { data, deleteExpense } = usePortal();
   return (
     <SampleTablePage
       title="Expenses"
@@ -676,16 +821,25 @@ export function TeamExpensesView() {
       action={<PrimaryLink href="/team/record-expense">Record expense</PrimaryLink>}
       rows={data.expenses}
       rowKey={(row) => row.id}
-      searchKeys={(row) => [row.number, deskLabel(data, row.deskId), row.category, row.note]}
+      searchKeys={(row) => [row.number, personLabel(data, row.deskId), row.category, row.note]}
       emptyTitle="No sample expenses listed"
       emptyBody="Use Record expense to add a demonstration line."
       columns={[
         { key: "number", header: "Expense", cell: (row) => row.number },
-        { key: "desk", header: "Desk", cell: (row) => deskLabel(data, row.deskId) },
+        { key: "desk", header: "Desk", cell: (row) => personLabel(data, row.deskId) },
         { key: "category", header: "Category", cell: (row) => row.category },
         { key: "amount", header: "Amount", cell: (row) => formatSar(row.amountSar) },
         { key: "date", header: "Date", cell: (row) => formatDate(row.date) },
         { key: "note", header: "Note", cell: (row) => row.note },
+        {
+          key: "delete",
+          header: "Delete",
+          cell: (row) => (
+            <button type="button" className="rounded-lg border border-line px-3 py-1.5 text-sm text-rose-800" onClick={() => deleteExpense(row.id)}>
+              Delete
+            </button>
+          ),
+        },
       ]}
     />
   );
@@ -1011,6 +1165,7 @@ export function ReportsInspectorsView() {
 
 export function ReportsDriftingView() {
   const { data } = usePortal();
+  const cutoff = addDays(riyadhTodayIso(), -90);
   const rows = data.clients
     .map((client) => {
       const latest = data.orders
@@ -1020,11 +1175,11 @@ export function ReportsDriftingView() {
         .at(-1);
       return { id: client.id, name: client.name, latest: latest ?? "", status: client.status };
     })
-    .filter((row) => !row.latest || row.latest < "2026-11-01" || row.status === "On hold");
+    .filter((row) => !row.latest || row.latest < cutoff || row.status === "On hold");
   return (
     <SampleTablePage
       title="Clients drifting away"
-      description="Sample accounts on hold or without a November 2026 job."
+      description={`Sample accounts on hold or without a job in the last 90 days (since ${formatDate(cutoff)}).`}
       rows={rows}
       rowKey={(row) => row.id}
       href={(row) => `/clients/${row.id}`}
@@ -1079,9 +1234,9 @@ export function ReportsTargetsView() {
 }
 
 export function ReportsIncentivesView() {
-  const { data, addIncentive, approveIncentive } = usePortal();
+  const { data, addIncentive, approveIncentive, deleteIncentive } = usePortal();
   const [deskId, setDeskId] = useState(data.desks[0]?.id ?? "");
-  const [month, setMonth] = useState(karachiTodayIso().slice(0, 7));
+  const [month, setMonth] = useState(riyadhTodayIso().slice(0, 7));
   const [amount, setAmount] = useState("500");
   const [reason, setReason] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -1154,23 +1309,32 @@ export function ReportsIncentivesView() {
           <tbody>
             {data.incentives.map((row) => (
               <tr key={row.id} className="border-t border-line">
-                <td className="px-4 py-3">{deskLabel(data, row.deskId)}</td>
+                <td className="px-4 py-3">{personLabel(data, row.deskId)}</td>
                 <td className="px-4 py-3">{formatMonth(`${row.month}-01`)}</td>
                 <td className="px-4 py-3 tabular-nums">{formatSar(row.amountSar)}</td>
                 <td className="px-4 py-3">{row.reason}</td>
                 <td className="px-4 py-3">{row.status}</td>
                 <td className="px-4 py-3">
-                  {row.status === "Proposed" ? (
+                  <span className="flex flex-wrap gap-2">
+                    {row.status === "Proposed" ? (
+                      <button
+                        type="button"
+                        className="rounded-lg border border-line px-3 py-1.5 text-sm text-navy"
+                        onClick={() => approveIncentive(row.id)}
+                      >
+                        Approve
+                      </button>
+                    ) : (
+                      <span className="text-xs text-muted">Approved</span>
+                    )}
                     <button
                       type="button"
-                      className="rounded-lg border border-line px-3 py-1.5 text-sm text-navy"
-                      onClick={() => approveIncentive(row.id)}
+                      className="rounded-lg border border-line px-3 py-1.5 text-sm text-rose-800"
+                      onClick={() => deleteIncentive(row.id)}
                     >
-                      Approve
+                      Delete
                     </button>
-                  ) : (
-                    <span className="text-xs text-muted">Approved</span>
-                  )}
+                  </span>
                 </td>
               </tr>
             ))}
@@ -1320,67 +1484,243 @@ export function SettingsPriceListView() {
   );
 }
 
+type ImportRow = {
+  line: number;
+  cells: string[];
+  valid: boolean;
+  error: string;
+};
+
 export function SettingsImportView() {
-  const [selectedId, setSelectedId] = useState<string>(SAMPLE_WORKBOOKS[0].id);
-  const [imported, setImported] = useState<ReadonlyArray<{ colA: string; colB: string; colC: string; colD: string }> | null>(null);
-  const [message, setMessage] = useState("");
-  const selected = useMemo(
-    () => SAMPLE_WORKBOOKS.find((book) => book.id === selectedId) ?? SAMPLE_WORKBOOKS[0],
-    [selectedId],
-  );
+  const { data, addOrder, addClient } = usePortal();
+  const [kind, setKind] = useState<"orders" | "clients">("orders");
+  const [text, setText] = useState("");
+  const [rows, setRows] = useState<ImportRow[]>([]);
+  const [headers, setHeaders] = useState<string[]>([]);
+  const [report, setReport] = useState("");
+  const [skipped, setSkipped] = useState<ImportRow[]>([]);
+
+  const orderHeaders = ["title", "client", "serviceType", "date", "site"];
+  const clientHeaders = ["name", "sector", "city", "email", "phone"];
+  const expected = kind === "orders" ? orderHeaders : clientHeaders;
+
+  function parse(textValue: string) {
+    const parsed = parseCsv(textValue);
+    if (parsed.length === 0) {
+      setRows([]);
+      setHeaders([]);
+      setReport("Nothing to parse — paste CSV text or choose a file.");
+      return;
+    }
+    const headerRow = parsed[0].map((cell) => cell.toLowerCase());
+    setHeaders(parsed[0]);
+    const missing = expected.filter((name) => !headerRow.includes(name));
+    if (missing.length > 0) {
+      setRows([]);
+      setReport(`Missing columns: ${missing.join(", ")}. Expected: ${expected.join(", ")}.`);
+      return;
+    }
+    const indexOf = (name: string) => headerRow.indexOf(name);
+    const checked: ImportRow[] = parsed.slice(1).map((cells, i) => {
+      const get = (name: string) => cells[indexOf(name)] ?? "";
+      let error = "";
+      if (kind === "orders") {
+        if (!get("title")) error = "Title is required";
+        else if (!get("client")) error = "Client is required";
+        else if (!data.clients.some((client) => client.name.toLowerCase() === get("client").toLowerCase())) error = `Unknown client “${get("client")}” — import the client first`;
+        else if (!(SERVICE_TYPES as readonly string[]).includes(get("serviceType"))) error = `Unknown service “${get("serviceType")}”`;
+        else if (!/^\d{4}-\d{2}-\d{2}$/.test(get("date"))) error = "Date must be YYYY-MM-DD";
+        else if (!get("site")) error = "Site is required";
+      } else {
+        if (!get("name")) error = "Name is required";
+        else if (get("email") && !/^\S+@\S+\.\S+$/.test(get("email"))) error = "Email does not look valid";
+      }
+      return { line: i + 2, cells, valid: !error, error };
+    });
+    setRows(checked);
+    setSkipped([]);
+    setReport(
+      `${checked.filter((row) => row.valid).length} of ${checked.length} rows are ready to import. ${checked.filter((row) => !row.valid).length} rows have errors.`,
+    );
+  }
+
+  function confirmImport() {
+    const valid = rows.filter((row) => row.valid);
+    if (valid.length === 0) {
+      setReport("No valid rows to import.");
+      return;
+    }
+    const headerRow = headers.map((cell) => cell.toLowerCase());
+    const indexOf = (name: string) => headerRow.indexOf(name);
+    let added = 0;
+    for (const row of valid) {
+      const get = (name: string) => row.cells[indexOf(name)] ?? "";
+      if (kind === "orders") {
+        const client = data.clients.find((item) => item.name.toLowerCase() === get("client").toLowerCase());
+        if (!client) continue;
+        addOrder({
+          clientId: client.id,
+          quoteId: "",
+          serviceType: get("serviceType") as (typeof SERVICE_TYPES)[number],
+          title: get("title"),
+          date: get("date"),
+          site: get("site"),
+          inspectorId: data.desks[0]?.id ?? "",
+          status: "New",
+          notes: "Imported from CSV.",
+          recordIssue: "",
+        });
+        added++;
+      } else {
+        addClient({
+          name: get("name"),
+          sector: get("sector") || "",
+          city: get("city") || "",
+          contactDesk: "",
+          contactPerson: "",
+          address: "",
+          vatNumber: "",
+          crNumber: "",
+          creditLimitSar: 0,
+          paymentTermsDays: 30,
+          ownerDeskId: "",
+          email: get("email") || "",
+          phone: get("phone") || "",
+          status: "Active",
+          notes: "Imported from CSV.",
+        });
+        added++;
+      }
+    }
+    setSkipped(rows.filter((row) => !row.valid));
+    const invalidCount = rows.filter((row) => !row.valid).length;
+    setRows([]);
+    setReport(
+      `Imported ${added} ${kind === "orders" ? "orders" : "clients"}. ${invalidCount} rows were skipped — see below. ${kind === "orders" ? "They are now in Orders." : "They are now in Clients."}`,
+    );
+  }
 
   return (
     <div className="mx-auto grid max-w-[1440px] gap-5">
       <PageHeader
         title="Import from Excel"
-        description="Pick a built-in sample workbook. Nothing is uploaded to a server."
+        description="Upload or paste a CSV file. Valid rows are added to Orders or Clients in this browser — nothing is uploaded to a server."
       />
-      <div className="rounded-2xl border border-line bg-card p-5 shadow-sm">
-        <SampleNotice>Demonstration import only — rows stay in this browser session view.</SampleNotice>
-        <label className="mt-4 grid gap-1 text-sm font-medium text-ink">
-          Sample workbook
-          <select value={selectedId} onChange={(event) => setSelectedId(event.target.value)} className={field}>
-            {SAMPLE_WORKBOOKS.map((book) => (
-              <option key={book.id} value={book.id}>
-                {book.name}
-              </option>
-            ))}
-          </select>
+      <div className="grid gap-4 rounded-2xl border border-line bg-card p-5 shadow-sm">
+        <SampleNotice>Imported rows are stored in this browser&apos;s sample books only.</SampleNotice>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className={kind === "orders" ? "h-10 rounded-lg bg-navy px-4 text-sm font-medium text-white" : "h-10 rounded-lg border border-line px-4 text-sm"}
+            onClick={() => {
+              setKind("orders");
+              setRows([]);
+              setReport("");
+            }}
+          >
+            Import orders
+          </button>
+          <button
+            type="button"
+            className={kind === "clients" ? "h-10 rounded-lg bg-navy px-4 text-sm font-medium text-white" : "h-10 rounded-lg border border-line px-4 text-sm"}
+            onClick={() => {
+              setKind("clients");
+              setRows([]);
+              setReport("");
+            }}
+          >
+            Import clients
+          </button>
+        </div>
+        <p className="text-sm text-muted">
+          Expected columns: <code>{expected.join(", ")}</code>
+          {kind === "orders" ? " — client must already exist (match by name), service must be one of: " + SERVICE_TYPES.join(", ") + "." : " — name is required."}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {SAMPLE_WORKBOOKS.map((book) => (
+            <button
+              key={book.id}
+              type="button"
+              className="h-10 rounded-lg border border-line px-4 text-sm text-navy"
+              onClick={() => {
+                setKind(book.kind);
+                setText(book.csv);
+                parse(book.csv);
+              }}
+            >
+              Load {book.name}
+            </button>
+          ))}
+        </div>
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          CSV file
+          <input
+            type="file"
+            accept=".csv,text/csv"
+            className="h-10 rounded-lg border border-line bg-white px-3 text-sm"
+            onChange={async (event) => {
+              const file = event.target.files?.[0];
+              if (!file) return;
+              const value = await file.text();
+              setText(value);
+              parse(value);
+            }}
+          />
         </label>
-        <button
-          type="button"
-          className="mt-4 h-10 rounded-lg bg-navy px-4 text-sm font-medium text-white"
-          onClick={() => {
-            setImported(selected.rows);
-            setMessage(`Imported ${selected.rows.length} rows from ${selected.name}.`);
-          }}
-        >
-          Choose sample workbook
-        </button>
-        {message ? <p className="mt-4 text-sm text-navy">{message}</p> : null}
+        <label className="grid gap-1 text-sm font-medium text-ink">
+          Or paste CSV text
+          <textarea value={text} onChange={(event) => setText(event.target.value)} rows={8} className="rounded-lg border border-line bg-white px-3 py-2 text-sm font-mono" />
+        </label>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="h-10 rounded-lg bg-navy px-4 text-sm font-medium text-white" onClick={() => parse(text)}>
+            Preview import
+          </button>
+          {rows.some((row) => row.valid) ? (
+            <button type="button" className="h-10 rounded-lg border border-line px-4 text-sm text-navy" onClick={confirmImport}>
+              Confirm import ({rows.filter((row) => row.valid).length} valid rows)
+            </button>
+          ) : null}
+        </div>
+        {report ? <p className="text-sm text-navy">{report}</p> : null}
       </div>
-      {imported ? (
+      {rows.length > 0 ? (
         <div className="overflow-hidden rounded-2xl border border-line bg-card shadow-sm">
-          <table className="w-full min-w-[640px] text-left text-sm">
-            <thead className="bg-[#f7f9fb] text-xs text-muted">
-              <tr>
-                <th className="px-4 py-3 font-medium">Code</th>
-                <th className="px-4 py-3 font-medium">Name / Client</th>
-                <th className="px-4 py-3 font-medium">Type / City</th>
-                <th className="px-4 py-3 font-medium">Detail</th>
-              </tr>
-            </thead>
-            <tbody>
-              {imported.map((row) => (
-                <tr key={row.colA} className="border-t border-line">
-                  <td className="px-4 py-3 font-medium text-navy">{row.colA}</td>
-                  <td className="px-4 py-3">{row.colB}</td>
-                  <td className="px-4 py-3">{row.colC}</td>
-                  <td className="px-4 py-3">{row.colD}</td>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <thead className="bg-[#f7f9fb] text-xs text-muted">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Line</th>
+                  {headers.map((header) => (
+                    <th key={header} className="px-4 py-3 font-medium">{header}</th>
+                  ))}
+                  <th className="px-4 py-3 font-medium">Status</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.line} className="border-t border-line">
+                    <td className="px-4 py-3 tabular-nums">{row.line}</td>
+                    {row.cells.map((cell, i) => (
+                      <td key={i} className="px-4 py-3">{cell}</td>
+                    ))}
+                    <td className="px-4 py-3">
+                      {row.valid ? <StatusBadge value="Ready" /> : <span className="text-sm text-rose-800">{row.error}</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : null}
+      {skipped.length > 0 ? (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-5">
+          <h2 className="text-sm font-medium text-rose-950">Skipped rows ({skipped.length})</h2>
+          <ul className="mt-2 grid gap-1 text-sm text-rose-950">
+            {skipped.map((row) => (
+              <li key={row.line}>Line {row.line}: {row.error}</li>
+            ))}
+          </ul>
         </div>
       ) : null}
     </div>

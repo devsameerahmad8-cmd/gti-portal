@@ -1,10 +1,11 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import { addYears, karachiTodayIso, nextCode } from "@/lib/format";
+import { addDays, addYears, riyadhTodayIso, nextCode } from "@/lib/format";
 import { receivedForInvoice } from "@/lib/lookups";
-import { buildSeed, DEFAULT_SETTINGS, SAMPLE_TODAY } from "@/lib/seed";
+import { buildSeed, DEFAULT_SETTINGS } from "@/lib/seed";
 import type {
+  AttendanceInput,
   CashHandoverInput,
   CertificateResult,
   ClientInput,
@@ -13,7 +14,9 @@ import type {
   FeedbackInput,
   FollowUpInput,
   IncentiveInput,
+  InspectionInput,
   InvoiceInput,
+  InvoiceStatus,
   LeaveInput,
   LeaveStatus,
   MessageInput,
@@ -22,16 +25,18 @@ import type {
   PettyCashInput,
   PortalData,
   QuoteInput,
+  RegisterInput,
   RegisterStatus,
   SalaryInput,
   Settings,
   SocialPostInput,
+  StickerStockInput,
 } from "@/lib/types";
 
-const STORAGE_KEY = "gti-portal-books-v2";
+const STORAGE_KEY = "gti-portal-books-v3";
 
 type SavedBooks = {
-  version: 2;
+  version: 3;
   data: PortalData;
   settings: Settings;
 };
@@ -43,23 +48,47 @@ type PortalContextValue = {
   resetBooks: () => void;
   addClient: (input: ClientInput) => string;
   updateClient: (id: string, input: ClientInput) => void;
+  deleteClient: (id: string) => void;
   addOrder: (input: OrderInput) => string;
   updateOrder: (id: string, input: OrderInput) => void;
+  deleteOrder: (id: string) => void;
+  convertQuoteToOrder: (quoteId: string) => string | null;
+  convertOrderToInvoice: (orderId: string) => string | null;
   addQuote: (input: QuoteInput) => string;
   updateQuote: (id: string, input: QuoteInput) => void;
+  deleteQuote: (id: string) => void;
   addInvoice: (input: InvoiceInput) => string;
   updateInvoice: (id: string, input: InvoiceInput) => void;
+  deleteInvoice: (id: string) => void;
   addPayment: (input: PaymentInput) => string;
+  updatePayment: (id: string, input: PaymentInput) => void;
   updatePaymentStatus: (id: string, status: PaymentInput["status"]) => void;
+  voidPayment: (id: string) => void;
+  deletePayment: (id: string) => void;
   addDesk: (input: DeskInput) => string;
-  raiseCertificate: (orderId: string) => string | null;
+  updateDesk: (id: string, input: DeskInput) => void;
+  deleteDesk: (id: string) => void;
+  addInspectionRecord: (input: InspectionInput) => string;
+  deleteInspectionRecord: (id: string) => void;
+  raiseCertificate: (orderId: string, method?: string) => string | null;
   setCertificateResult: (id: string, result: CertificateResult) => void;
   approveCertificate: (id: string) => void;
+  rejectCertificate: (id: string, note: string) => void;
+  returnCertificateToWaiting: (id: string) => void;
+  deleteCertificate: (id: string) => void;
   issueCertificate: (id: string) => string | null;
   regenerateCertificate: (id: string) => string | null;
+  updateRegister: (id: string, input: RegisterInput) => void;
+  addRegister: (input: RegisterInput) => string;
+  deleteRegister: (id: string) => void;
   updateRegisterStatus: (id: string, status: RegisterStatus) => void;
+  updateStickerStock: (id: string, quantity: number) => void;
+  addStickerStock: (input: StickerStockInput) => string;
+  addAttendance: (input: AttendanceInput) => string;
   addExpense: (input: ExpenseInput) => string;
+  deleteExpense: (id: string) => void;
   addSalary: (input: SalaryInput) => string;
+  deleteSalary: (id: string) => void;
   addMessage: (input: MessageInput) => string;
   sendMessage: (id: string) => void;
   addFeedback: (input: FeedbackInput) => string;
@@ -68,13 +97,16 @@ type PortalContextValue = {
   publishSocialPost: (id: string) => void;
   addFollowUp: (input: FollowUpInput) => string;
   markFollowUpSent: (id: string) => void;
+  deleteFollowUp: (id: string) => void;
   addLeave: (input: LeaveInput) => string;
   setLeaveStatus: (id: string, status: LeaveStatus) => void;
+  deleteLeave: (id: string) => void;
   addPettyCash: (input: PettyCashInput) => string;
   addCashHandover: (input: CashHandoverInput) => string;
   acceptCashHandover: (id: string) => void;
   addIncentive: (input: IncentiveInput) => string;
   approveIncentive: (id: string) => void;
+  deleteIncentive: (id: string) => void;
 };
 
 const PortalContext = createContext<PortalContextValue | null>(null);
@@ -113,7 +145,7 @@ function settleInvoice(data: PortalData, invoiceId: string): PortalData {
   const received = receivedForInvoice(data, invoiceId);
   let status = invoice.status;
   if (received >= invoice.amountSar) status = "Paid";
-  else if (invoice.status === "Paid") status = invoice.dueOn < SAMPLE_TODAY ? "Overdue" : "Pending";
+  else if (invoice.status === "Paid") status = invoice.dueOn < riyadhTodayIso() ? "Overdue" : "Pending";
   if (status === invoice.status) return data;
   return {
     ...data,
@@ -147,11 +179,59 @@ function normalizeData(raw: PortalData): PortalData {
     pettyCash: raw.pettyCash ?? extras.pettyCash,
     cashHandovers: raw.cashHandovers ?? extras.cashHandovers,
     incentives: raw.incentives ?? extras.incentives,
+    inspectionRecords: raw.inspectionRecords ?? [],
+    stickerStock: raw.stickerStock ?? [],
+    attendance: raw.attendance ?? [],
+    clients: (raw.clients ?? []).map((client) => ({
+      ...client,
+      contactPerson: client.contactPerson ?? "",
+      address: client.address ?? "",
+      vatNumber: client.vatNumber ?? "",
+      crNumber: client.crNumber ?? "",
+      creditLimitSar: client.creditLimitSar ?? 0,
+      paymentTermsDays: client.paymentTermsDays ?? 30,
+      ownerDeskId: client.ownerDeskId ?? "",
+    })),
+    desks: (raw.desks ?? []).map((desk) => ({
+      ...desk,
+      personName: desk.personName ?? "",
+      phone: desk.phone ?? "",
+      iqama: desk.iqama ?? "",
+      qualifications: desk.qualifications ?? [],
+    })),
+    orders: (raw.orders ?? []).map((order) => ({ ...order, quoteId: order.quoteId ?? "" })),
     certificates: (raw.certificates ?? []).map((certificate) => ({
       ...certificate,
       version: certificate.version ?? 1,
+      inspectionId: certificate.inspectionId ?? "",
+      rejectionNote: certificate.rejectionNote ?? "",
+    })),
+    quotes: (raw.quotes ?? []).map((quote) => ({
+      ...quote,
+      lineItems: quote.lineItems ?? [],
+      vatNumber: quote.vatNumber ?? "",
+      zatcaUuid: quote.zatcaUuid ?? "",
+    })),
+    invoices: (raw.invoices ?? []).map((invoice) => ({
+      ...invoice,
+      lineItems: invoice.lineItems ?? [],
+      vatNumber: invoice.vatNumber ?? "",
+      zatcaUuid: invoice.zatcaUuid ?? "",
+      sentStatus: invoice.sentStatus ?? "Not sent",
     })),
   };
+}
+
+/** An invoice may only read Paid when receipts actually cover it. */
+function coerceInvoiceStatus(
+  data: PortalData,
+  input: { status: InvoiceStatus; amountSar: number; dueOn: string },
+  invoiceId: string,
+): InvoiceStatus {
+  if (input.status !== "Paid") return input.status;
+  const received = receivedForInvoice(data, invoiceId);
+  if (received >= input.amountSar) return "Paid";
+  return input.dueOn < riyadhTodayIso() ? "Overdue" : "Pending";
 }
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
@@ -165,7 +245,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const raw = window.localStorage.getItem(STORAGE_KEY) ?? window.localStorage.getItem("gti-portal-books-v1");
         if (raw) {
           const saved = JSON.parse(raw) as { version?: number; data: PortalData; settings: Settings };
-          if ((saved.version === 1 || saved.version === 2) && isPortalData(saved.data)) {
+          if ((saved.version === 1 || saved.version === 2 || saved.version === 3) && isPortalData(saved.data)) {
             setData(normalizeData(saved.data));
             setSettings({ ...DEFAULT_SETTINGS, ...saved.settings });
           }
@@ -179,7 +259,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!hydrated) return;
-    const payload: SavedBooks = { version: 2, data, settings };
+    const payload: SavedBooks = { version: 3, data, settings };
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
   }, [data, settings, hydrated]);
 
@@ -211,6 +291,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           clients: current.clients.map((client) => (client.id === id ? { ...client, ...input } : client)),
         }));
       },
+      deleteClient(id) {
+        setData((current) => ({ ...current, clients: current.clients.filter((client) => client.id !== id) }));
+      },
       addOrder(input) {
         const id = crypto.randomUUID();
         setData((current) => ({
@@ -227,6 +310,72 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           ...current,
           orders: current.orders.map((order) => (order.id === id ? { ...order, ...input } : order)),
         }));
+      },
+      deleteOrder(id) {
+        setData((current) => ({ ...current, orders: current.orders.filter((order) => order.id !== id) }));
+      },
+      convertQuoteToOrder(quoteId) {
+        const quote = data.quotes.find((item) => item.id === quoteId);
+        if (!quote || quote.status !== "Accepted") return null;
+        if (data.orders.some((order) => order.quoteId === quoteId)) {
+          return data.orders.find((order) => order.quoteId === quoteId)?.id ?? null;
+        }
+        const id = crypto.randomUUID();
+        setData((current) => ({
+          ...current,
+          orders: [
+            {
+              id,
+              number: nextCode("GTI-JOB", current.orders.map((order) => order.number), 3100),
+              clientId: quote.clientId,
+              quoteId: quote.id,
+              serviceType: quote.serviceType,
+              title: quote.title,
+              site: "Sample site — to confirm",
+              date: riyadhTodayIso(),
+              status: "New",
+              inspectorId:
+                current.desks.find((desk) => desk.discipline === quote.serviceType)?.id ?? current.desks[0]?.id ?? "",
+              recordIssue: "",
+              notes: `Converted from accepted quote ${quote.number}.`,
+            },
+            ...current.orders,
+          ],
+        }));
+        return id;
+      },
+      convertOrderToInvoice(orderId) {
+        const order = data.orders.find((item) => item.id === orderId);
+        if (!order || order.status !== "Completed") return null;
+        if (data.invoices.some((invoice) => invoice.orderId === orderId && invoice.status !== "Draft")) {
+          return data.invoices.find((invoice) => invoice.orderId === orderId)?.id ?? null;
+        }
+        const quote = order.quoteId ? data.quotes.find((item) => item.id === order.quoteId) : undefined;
+        const id = crypto.randomUUID();
+        const today = riyadhTodayIso();
+        setData((current) => ({
+          ...current,
+          invoices: [
+            {
+              id,
+              number: nextCode("GTI-INV", current.invoices.map((invoice) => invoice.number), 6100),
+              clientId: order.clientId,
+              orderId: order.id,
+              quoteId: order.quoteId,
+              description: order.title,
+              amountSar: quote?.amountSar ?? 0,
+              lineItems: quote?.lineItems ?? [],
+              vatNumber: "300000000000003",
+              zatcaUuid: crypto.randomUUID(),
+              sentStatus: "Not sent",
+              status: "Draft",
+              issuedOn: today,
+              dueOn: addDays(today, 14),
+            },
+            ...current.invoices,
+          ],
+        }));
+        return id;
       },
       addQuote(input) {
         const id = crypto.randomUUID();
@@ -245,12 +394,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           quotes: current.quotes.map((quote) => (quote.id === id ? { ...quote, ...input } : quote)),
         }));
       },
+      deleteQuote(id) {
+        setData((current) => ({ ...current, quotes: current.quotes.filter((quote) => quote.id !== id) }));
+      },
       addInvoice(input) {
         const id = crypto.randomUUID();
         setData((current) => ({
           ...current,
           invoices: [
-            { ...input, id, number: nextCode("GTI-INV", current.invoices.map((invoice) => invoice.number), 6100) },
+            {
+              ...input,
+              id,
+              number: nextCode("GTI-INV", current.invoices.map((invoice) => invoice.number), 6100),
+              status: coerceInvoiceStatus(current, input, id),
+            },
             ...current.invoices,
           ],
         }));
@@ -259,8 +416,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       updateInvoice(id, input) {
         setData((current) => ({
           ...current,
-          invoices: current.invoices.map((invoice) => (invoice.id === id ? { ...invoice, ...input } : invoice)),
+          invoices: current.invoices.map((invoice) =>
+            invoice.id === id
+              ? { ...invoice, ...input, status: coerceInvoiceStatus(current, input, id) }
+              : invoice,
+          ),
         }));
+      },
+      deleteInvoice(id) {
+        setData((current) => ({ ...current, invoices: current.invoices.filter((invoice) => invoice.id !== id) }));
       },
       addPayment(input) {
         const id = crypto.randomUUID();
@@ -287,6 +451,38 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           return settleInvoice(next, payment.invoiceId);
         });
       },
+      updatePayment(id, input) {
+        setData((current) => {
+          const payment = current.payments.find((item) => item.id === id);
+          if (!payment) return current;
+          const next: PortalData = {
+            ...current,
+            payments: current.payments.map((item) => (item.id === id ? { ...item, ...input } : item)),
+          };
+          return settleInvoice(next, input.invoiceId);
+        });
+      },
+      voidPayment(id) {
+        setData((current) => {
+          const payment = current.payments.find((item) => item.id === id);
+          if (!payment || payment.status === "Void") return current;
+          const next: PortalData = {
+            ...current,
+            payments: current.payments.map((item) => (item.id === id ? { ...item, status: "Void" as const } : item)),
+          };
+          return settleInvoice(next, payment.invoiceId);
+        });
+      },
+      deletePayment(id) {
+        setData((current) => {
+          const payment = current.payments.find((item) => item.id === id);
+          const next: PortalData = {
+            ...current,
+            payments: current.payments.filter((item) => item.id !== id),
+          };
+          return payment ? settleInvoice(next, payment.invoiceId) : next;
+        });
+      },
       addDesk(input) {
         const id = crypto.randomUUID();
         const max = data.desks.reduce((highest, desk) => {
@@ -300,7 +496,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         });
         return id;
       },
-      raiseCertificate(orderId) {
+      updateDesk(id, input) {
+        setData((current) => ({
+          ...current,
+          desks: current.desks.map((desk) => (desk.id === id ? { ...desk, ...input } : desk)),
+        }));
+      },
+      deleteDesk(id) {
+        setData((current) => ({ ...current, desks: current.desks.filter((desk) => desk.id !== id) }));
+      },
+      addInspectionRecord(input) {
+        const id = crypto.randomUUID();
+        setData((current) => ({
+          ...current,
+          inspectionRecords: [{ ...input, id }, ...current.inspectionRecords],
+        }));
+        return id;
+      },
+      deleteInspectionRecord(id) {
+        setData((current) => ({
+          ...current,
+          inspectionRecords: current.inspectionRecords.filter((record) => record.id !== id),
+        }));
+      },
+      raiseCertificate(orderId, method) {
         const order = data.orders.find((item) => item.id === orderId);
         if (!order || data.certificates.some((certificate) => certificate.orderId === orderId)) return null;
         const id = crypto.randomUUID();
@@ -310,7 +529,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           4100,
         );
         const serial = number.split("-").pop() ?? "0000";
-        const openedOn = karachiTodayIso();
+        const openedOn = riyadhTodayIso();
+        const inspection = [...data.inspectionRecords]
+          .filter((record) => record.orderId === orderId)
+          .sort((a, b) => b.date.localeCompare(a.date))[0];
         setData((current) => {
           if (current.certificates.some((certificate) => certificate.id === id || certificate.orderId === orderId)) {
             return current;
@@ -322,11 +544,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
                 id,
                 number,
                 orderId,
+                inspectionId: inspection?.id ?? "",
                 clientId: order.clientId,
                 title: order.title,
                 status: "Waiting",
-                result: "Pending",
-                method: order.serviceType,
+                result: inspection && inspection.result !== "Pending" ? inspection.result : "Pending",
+                rejectionNote: "",
+                method: method ?? order.serviceType,
                 openedOn,
                 approvedOn: "",
                 issuedOn: "",
@@ -353,9 +577,35 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           ...current,
           certificates: current.certificates.map((certificate) =>
             certificate.id === id && certificate.status === "Waiting"
-              ? { ...certificate, status: "Approved", approvedOn: karachiTodayIso() }
+              ? { ...certificate, status: "Approved", approvedOn: riyadhTodayIso() }
               : certificate,
           ),
+        }));
+      },
+      rejectCertificate(id, note) {
+        setData((current) => ({
+          ...current,
+          certificates: current.certificates.map((certificate) =>
+            certificate.id === id && certificate.status === "Waiting"
+              ? { ...certificate, status: "Rejected", rejectionNote: note }
+              : certificate,
+          ),
+        }));
+      },
+      returnCertificateToWaiting(id) {
+        setData((current) => ({
+          ...current,
+          certificates: current.certificates.map((certificate) =>
+            certificate.id === id && certificate.status === "Rejected"
+              ? { ...certificate, status: "Waiting", result: "Pending", rejectionNote: "", openedOn: riyadhTodayIso() }
+              : certificate,
+          ),
+        }));
+      },
+      deleteCertificate(id) {
+        setData((current) => ({
+          ...current,
+          certificates: current.certificates.filter((certificate) => certificate.id !== id),
         }));
       },
       issueCertificate(id) {
@@ -363,7 +613,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (!certificate) return "This certificate is not in the register.";
         if (certificate.status !== "Approved") return "Approve the certificate before it is issued.";
         if (certificate.result === "Pending") return "Set a result before the certificate is issued.";
-        const issuedOn = karachiTodayIso();
+        const issuedOn = riyadhTodayIso();
         setData((current) => ({
           ...current,
           certificates: current.certificates.map((item) =>
@@ -381,7 +631,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const base = certificate.number.replace(/-R\d+$/, "");
         const number = `${base}-R${version}`;
         const serial = base.split("-").pop() ?? "0000";
-        const openedOn = karachiTodayIso();
+        const openedOn = riyadhTodayIso();
         setData((current) => ({
           ...current,
           certificates: current.certificates.map((item) =>
@@ -392,6 +642,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
                   version,
                   status: "Waiting",
                   result: "Pending",
+                  rejectionNote: "",
                   openedOn,
                   approvedOn: "",
                   issuedOn: "",
@@ -403,11 +654,55 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }));
         return number;
       },
+      updateRegister(id, input) {
+        setData((current) => ({
+          ...current,
+          registers: current.registers.map((item) => (item.id === id ? { ...item, ...input } : item)),
+        }));
+      },
+      addRegister(input) {
+        const id = crypto.randomUUID();
+        setData((current) => ({
+          ...current,
+          registers: [
+            { ...input, id, code: nextCode("GTI-RG", current.registers.map((item) => item.code), 500) },
+            ...current.registers,
+          ],
+        }));
+        return id;
+      },
+      deleteRegister(id) {
+        setData((current) => ({ ...current, registers: current.registers.filter((item) => item.id !== id) }));
+      },
       updateRegisterStatus(id, status) {
         setData((current) => ({
           ...current,
           registers: current.registers.map((item) => (item.id === id ? { ...item, status } : item)),
         }));
+      },
+      updateStickerStock(id, quantity) {
+        setData((current) => ({
+          ...current,
+          stickerStock: current.stickerStock.map((item) =>
+            item.id === id ? { ...item, quantity: Math.max(0, quantity) } : item,
+          ),
+        }));
+      },
+      addStickerStock(input) {
+        const id = crypto.randomUUID();
+        setData((current) => ({ ...current, stickerStock: [{ ...input, id }, ...current.stickerStock] }));
+        return id;
+      },
+      addAttendance(input) {
+        const id = crypto.randomUUID();
+        setData((current) => ({
+          ...current,
+          attendance: [
+            { ...input, id },
+            ...current.attendance.filter((record) => !(record.deskId === input.deskId && record.date === input.date)),
+          ],
+        }));
+        return id;
       },
       addExpense(input) {
         const id = crypto.randomUUID();
@@ -420,6 +715,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }));
         return id;
       },
+      deleteExpense(id) {
+        setData((current) => ({ ...current, expenses: current.expenses.filter((item) => item.id !== id) }));
+      },
       addSalary(input) {
         const id = crypto.randomUUID();
         setData((current) => ({
@@ -430,6 +728,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           ],
         }));
         return id;
+      },
+      deleteSalary(id) {
+        setData((current) => ({ ...current, salaries: current.salaries.filter((item) => item.id !== id) }));
       },
       addMessage(input) {
         const id = crypto.randomUUID();
@@ -443,7 +744,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setData((current) => ({
           ...current,
           messages: current.messages.map((item) =>
-            item.id === id ? { ...item, status: "Sent", sentOn: karachiTodayIso() } : item,
+            item.id === id ? { ...item, status: "Sent", sentOn: riyadhTodayIso() } : item,
           ),
         }));
       },
@@ -473,7 +774,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setData((current) => ({
           ...current,
           socialPosts: current.socialPosts.map((item) =>
-            item.id === id ? { ...item, status: "Posted", createdOn: item.createdOn || karachiTodayIso() } : item,
+            item.id === id ? { ...item, status: "Posted", createdOn: item.createdOn || riyadhTodayIso() } : item,
           ),
         }));
       },
@@ -491,6 +792,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           followUps: current.followUps.map((item) => (item.id === id ? { ...item, status: "Sent" } : item)),
         }));
       },
+      deleteFollowUp(id) {
+        setData((current) => ({ ...current, followUps: current.followUps.filter((item) => item.id !== id) }));
+      },
       addLeave(input) {
         const id = crypto.randomUUID();
         setData((current) => ({
@@ -504,6 +808,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           ...current,
           leave: current.leave.map((item) => (item.id === id ? { ...item, status } : item)),
         }));
+      },
+      deleteLeave(id) {
+        setData((current) => ({ ...current, leave: current.leave.filter((item) => item.id !== id) }));
       },
       addPettyCash(input) {
         const id = crypto.randomUUID();
@@ -554,6 +861,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             item.id === id ? { ...item, status: "Approved" } : item,
           ),
         }));
+      },
+      deleteIncentive(id) {
+        setData((current) => ({ ...current, incentives: current.incentives.filter((item) => item.id !== id) }));
       },
     };
   }, [data, settings]);

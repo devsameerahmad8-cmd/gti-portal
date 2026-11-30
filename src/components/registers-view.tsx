@@ -1,15 +1,17 @@
 "use client";
 
-import { useParams } from "next/navigation";
-import { useMemo } from "react";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { FormEvent, useMemo, useState } from "react";
 import { DataTable } from "@/components/data-table";
+import { FormActions, FormError, SelectField, TextField } from "@/components/fields";
 import { FilterBar } from "@/components/filter-bar";
-import { DetailFrame, FactGrid, MissingRecord, PageHeader, Panel } from "@/components/page-header";
+import { DetailFrame, FactGrid, MissingRecord, PageHeader, Panel, PrimaryLink } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { useListFilters } from "@/components/use-list-filters";
-import { formatDate, inDateRange, includesQuery } from "@/lib/format";
+import { formatDate, inDateRange, includesQuery, riyadhTodayIso } from "@/lib/format";
 import { usePortal } from "@/lib/store";
-import { REGISTER_CATEGORIES, REGISTER_STATUSES, type RegisterStatus } from "@/lib/types";
+import { REGISTER_CATEGORIES, REGISTER_STATUSES, type RegisterInput, type RegisterStatus } from "@/lib/types";
 
 export function RegistersList() {
   const { data } = usePortal();
@@ -31,7 +33,7 @@ export function RegistersList() {
 
   return (
     <div className="grid gap-5">
-      <PageHeader title="Registers" description="Sample equipment and instrument register. Dates are the next due check." />
+      <PageHeader title="Registers" description="Sample equipment and instrument register. Dates are the next due check." action={<PrimaryLink href="/registers/new">New register item</PrimaryLink>} />
       <FilterBar
         {...filters}
         onSearch={filters.setSearch}
@@ -69,12 +71,34 @@ export function RegistersList() {
 
 export function RegisterDetail() {
   const params = useParams<{ id: string }>();
-  const { data, updateRegisterStatus } = usePortal();
+  const router = useRouter();
+  const { data, updateRegisterStatus, deleteRegister } = usePortal();
   const item = data.registers.find((entry) => entry.id === params.id);
   if (!item) return <MissingRecord href="/registers" label="Back to registers" />;
 
   return (
-    <DetailFrame backHref="/registers" backLabel="Registers" kicker={item.code} title={item.asset} badge={<StatusBadge value={item.status} />}>
+    <DetailFrame
+      backHref="/registers"
+      backLabel="Registers"
+      kicker={item.code}
+      title={item.asset}
+      badge={<StatusBadge value={item.status} />}
+      actions={
+        <span className="flex flex-wrap gap-2">
+          <Link href={`/registers/${item.id}/edit`} className="inline-flex h-10 items-center rounded-lg border border-line bg-card px-4 text-sm">Edit register item</Link>
+          <button
+            type="button"
+            className="inline-flex h-10 items-center rounded-lg border border-line bg-card px-4 text-sm text-rose-800"
+            onClick={() => {
+              deleteRegister(item.id);
+              router.push("/registers");
+            }}
+          >
+            Delete register item
+          </button>
+        </span>
+      }
+    >
       <FactGrid
         items={[
           { label: "Category", value: item.category },
@@ -99,5 +123,72 @@ export function RegisterDetail() {
         </label>
       </Panel>
     </DetailFrame>
+  );
+}
+
+export function RegisterEdit() {
+  const params = useParams<{ id: string }>();
+  return <RegisterForm key={params.id} registerId={params.id} />;
+}
+
+export function RegisterForm({ registerId }: { registerId?: string }) {
+  const { data, addRegister, updateRegister } = usePortal();
+  const router = useRouter();
+  const existing = data.registers.find((item) => item.id === registerId);
+  const [form, setForm] = useState<RegisterInput>(() =>
+    existing
+      ? {
+          asset: existing.asset,
+          category: existing.category,
+          location: existing.location,
+          lastCheck: existing.lastCheck,
+          nextDue: existing.nextDue,
+          status: existing.status,
+          note: existing.note,
+        }
+      : {
+          asset: "",
+          category: "Lifting gear",
+          location: "",
+          lastCheck: riyadhTodayIso(),
+          nextDue: riyadhTodayIso(),
+          status: "In service",
+          note: "",
+        },
+  );
+  const [error, setError] = useState("");
+
+  if (registerId && !existing) return <MissingRecord href="/registers" label="Back to registers" />;
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!form.asset.trim() || !form.location.trim() || !form.nextDue) {
+      setError("Asset, location, and next due date are required.");
+      return;
+    }
+    if (registerId) {
+      updateRegister(registerId, form);
+      router.push(`/registers/${registerId}`);
+      return;
+    }
+    const id = addRegister(form);
+    router.push(`/registers/${id}`);
+  }
+
+  return (
+    <div className="grid gap-5">
+      <PageHeader title={registerId ? "Edit register item" : "New register item"} description="Sample equipment and instrument register." />
+      <form onSubmit={submit} className="grid gap-4 rounded-2xl border border-line bg-card p-5 sm:grid-cols-2">
+        <FormError>{error}</FormError>
+        <TextField label="Asset" value={form.asset} onChange={(value) => setForm({ ...form, asset: value })} required />
+        <SelectField label="Category" value={form.category} onChange={(value) => setForm({ ...form, category: value as RegisterInput["category"] })} options={REGISTER_CATEGORIES.map((item) => ({ value: item, label: item }))} />
+        <TextField label="Location" value={form.location} onChange={(value) => setForm({ ...form, location: value })} required />
+        <SelectField label="Status" value={form.status} onChange={(value) => setForm({ ...form, status: value as RegisterInput["status"] })} options={REGISTER_STATUSES.map((item) => ({ value: item, label: item }))} />
+        <TextField label="Last check" type="date" value={form.lastCheck} onChange={(value) => setForm({ ...form, lastCheck: value })} />
+        <TextField label="Next due" type="date" value={form.nextDue} onChange={(value) => setForm({ ...form, nextDue: value })} required />
+        <TextField label="Note" value={form.note} onChange={(value) => setForm({ ...form, note: value })} />
+        <FormActions cancelHref={registerId ? `/registers/${registerId}` : "/registers"} submitLabel={registerId ? "Save register item" : "Add register item"} />
+      </form>
+    </div>
   );
 }

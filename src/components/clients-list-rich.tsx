@@ -16,9 +16,29 @@ import { StatusBadge } from "@/components/status-badge";
 import { formatSar, includesQuery } from "@/lib/format";
 import { amountOwed } from "@/lib/lookups";
 import { usePortal } from "@/lib/store";
-import { CLIENT_STATUSES } from "@/lib/types";
+import { CLIENT_STATUSES, type Client, type ClientInput } from "@/lib/types";
 
 const TERMS = ["14 days", "30 days", "45 days"] as const;
+
+function toClientInput(client: Client): ClientInput {
+  return {
+    name: client.name,
+    sector: client.sector,
+    city: client.city,
+    contactDesk: client.contactDesk,
+    contactPerson: client.contactPerson,
+    address: client.address,
+    vatNumber: client.vatNumber,
+    crNumber: client.crNumber,
+    creditLimitSar: client.creditLimitSar,
+    paymentTermsDays: client.paymentTermsDays,
+    ownerDeskId: client.ownerDeskId,
+    email: client.email,
+    phone: client.phone,
+    status: client.status,
+    notes: client.notes,
+  };
+}
 const COLUMN_OPTIONS = [
   { id: "code", label: "Code" },
   { id: "city", label: "City" },
@@ -43,12 +63,6 @@ export function ClientsListRich() {
     terms: true,
     owner: true,
   });
-  const [termsByClient, setTermsByClient] = useState<Record<string, string>>(() =>
-    Object.fromEntries(data.clients.map((client, index) => [client.id, TERMS[index % TERMS.length]])),
-  );
-  const [ownerByClient, setOwnerByClient] = useState<Record<string, string>>(() =>
-    Object.fromEntries(data.clients.map((client, index) => [client.id, data.desks[index % data.desks.length]?.id ?? ""])),
-  );
   const [pinned, setPinned] = useState<string[]>([]);
 
   const totals = useMemo(() => {
@@ -206,16 +220,7 @@ export function ClientsListRich() {
                           onBlur={(event) => {
                             const value = event.target.value.trim();
                             if (!value || value === client.contactDesk) return;
-                            updateClient(client.id, {
-                              name: client.name,
-                              sector: client.sector,
-                              city: client.city,
-                              contactDesk: value,
-                              email: client.email,
-                              phone: client.phone,
-                              status: client.status,
-                              notes: client.notes,
-                            });
+                            updateClient(client.id, { ...toClientInput(client), contactDesk: value });
                           }}
                           className="h-9 w-full min-w-[140px] rounded-lg border border-line bg-white px-2 text-sm"
                           aria-label={`Contact desk for ${client.name}`}
@@ -225,8 +230,11 @@ export function ClientsListRich() {
                     {visible.terms ? (
                       <td className="px-4 py-3">
                         <select
-                          value={termsByClient[client.id] ?? TERMS[0]}
-                          onChange={(event) => setTermsByClient((current) => ({ ...current, [client.id]: event.target.value }))}
+                          value={`${client.paymentTermsDays} days`}
+                          onChange={(event) => {
+                            const days = Number(event.target.value.replace(" days", ""));
+                            if (Number.isFinite(days)) updateClient(client.id, { ...toClientInput(client), paymentTermsDays: days });
+                          }}
                           className="h-9 rounded-lg border border-line bg-white px-2 text-sm"
                           aria-label={`Payment terms for ${client.name}`}
                         >
@@ -239,11 +247,12 @@ export function ClientsListRich() {
                     {visible.owner ? (
                       <td className="px-4 py-3">
                         <select
-                          value={ownerByClient[client.id] ?? ""}
-                          onChange={(event) => setOwnerByClient((current) => ({ ...current, [client.id]: event.target.value }))}
+                          value={client.ownerDeskId ?? ""}
+                          onChange={(event) => updateClient(client.id, { ...toClientInput(client), ownerDeskId: event.target.value })}
                           className="h-9 rounded-lg border border-line bg-white px-2 text-sm"
                           aria-label={`Owner desk for ${client.name}`}
                         >
+                          <option value="">No owner</option>
                           {data.desks.map((desk) => (
                             <option key={desk.id} value={desk.id}>
                               {desk.code}
